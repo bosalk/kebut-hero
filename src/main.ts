@@ -17,11 +17,20 @@ const KEY_TO_LANE: Record<string, number> = {
 };
 // Mapping stick/gitar USB bisa dikalibrasi (lihat layar KALIBRASI STICK).
 
-type Difficulty = "easy" | "medium" | "hard";
-const DIFF: Record<Difficulty, { label: string; speed: number; density: number; window: number }> = {
-  easy: { label: "Easy", speed: 1.55, density: 0.45, window: 0.16 },
-  medium: { label: "Medium", speed: 1.95, density: 0.7, window: 0.135 },
-  hard: { label: "Hard", speed: 2.45, density: 1, window: 0.11 },
+type Difficulty = "easy" | "medium" | "hard" | "expert";
+// Kesulitan ala Guitar Hero 2: Easy/Medium/Hard/Expert, naik bertahap
+// di TIGA hal sekaligus — kecepatan scroll, kerapatan note, dan lebar
+// jendela timing.
+// speed = waktu tempuh note dari ujung highway ke receptor (detik).
+// Makin KECIL makin KENCANG jatuhnya:
+//   Easy 2,80 dtk (santai) · Medium 1,95 · Hard 1,15 (70% lebih cepat
+//   dari Medium, langsung terasa) · Expert 0,90 (lebih dari 2x Medium).
+// density = peluang/kerapatan note chart (Easy jarang, Expert rapat).
+const DIFF: Record<Difficulty, { label: string; speed: number; density: number; window: number; gapScale: number; subdiv: number }> = {
+  easy: { label: "Easy", speed: 2.8, density: 0.35, window: 0.17, gapScale: 1.7, subdiv: 2 },
+  medium: { label: "Medium", speed: 1.95, density: 0.55, window: 0.14, gapScale: 1.2, subdiv: 2 },
+  hard: { label: "Hard", speed: 1.15, density: 0.8, window: 0.115, gapScale: 0.85, subdiv: 4 },
+  expert: { label: "Expert", speed: 0.9, density: 1, window: 0.095, gapScale: 0.68, subdiv: 4 },
 };
 
 interface Note {
@@ -37,22 +46,112 @@ interface Note {
 type Phase = "menu" | "playing" | "paused" | "over";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
-const ctx = canvas.getContext("2d")!;
+// alpha:false + desynchronized: kompositor tidak perlu blending canvas
+// dengan halaman, frame lebih mulus dan warna glow lebih bersih.
+const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true })!;
 const ui = document.getElementById("ui") as HTMLDivElement;
 
 let W = 0;
 let H = 0;
 let DPR = 1;
+// ===== Render HD =====
+// Canvas dirender pada devicePixelRatio PENUH (tidak lagi dipotong di 2),
+// dan di layar DPR 1 tetap di-supersample 2x lalu diperkecil CSS —
+// tepi note, teks receptor, dan glow jadi anti-aliased halus, bukan
+// bergerigi. Satu-satunya rem: total piksel dibatasi ~16,7 juta
+// (setara 4K x2) supaya GPU laptop kentang tidak megap-megap; di
+// bawah batas itu skalanya tidak dikurangi sama sekali.
+const MAX_RENDER_PIXELS = 16_700_000;
+function renderScale(): number {
+  const native = window.devicePixelRatio || 1;
+  const wanted = Math.max(native, 2); // supersampling minimum 2x
+  const area = Math.max(1, window.innerWidth * window.innerHeight);
+  const cap = Math.sqrt(MAX_RENDER_PIXELS / area);
+  return Math.max(native, Math.min(wanted, cap));
+}
 function resize(): void {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = renderScale();
   W = window.innerWidth;
   H = window.innerHeight;
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
+  canvas.style.width = `${W}px`;
+  canvas.style.height = `${H}px`;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // Anti-aliasing gambar/pattern kualitas tertinggi + teks tajam.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const c = ctx as CanvasRenderingContext2D & { textRendering?: string; fontKerning?: string };
+  c.textRendering = "optimizeLegibility";
+  c.fontKerning = "normal";
 }
 window.addEventListener("resize", resize);
+// Pindah monitor / zoom browser mengubah DPR tanpa resize: dengarkan.
+let dprQuery: MediaQueryList | null = null;
+function watchDpr(): void {
+  dprQuery?.removeEventListener?.("change", onDprChange);
+  dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  dprQuery.addEventListener?.("change", onDprChange);
+}
+function onDprChange(): void { resize(); watchDpr(); }
 resize();
+watchDpr();
+
+// Tekstur papan resolusi tinggi (2048x2048, dibuat sekali): charcoal
+// brushed + bintik halus deterministik. Dipakai sebagai pattern yang
+// diperkecil 4x, jadi seratnya tetap tajam di layar HD/retina tanpa
+// garis kasar yang bikin pusing.
+let boardPattern: CanvasPattern | null = null;
+function getBoardPattern(): CanvasPattern | null {
+  if (boardPattern) return boardPattern;
+  const S = 2048;
+  const tex = document.createElement("canvas");
+  tex.width = S; tex.height = S;
+  const g = tex.getContext("2d")!;
+  const base = g.createLinearGradient(0, 0, S, 0);
+  base.addColorStop(0, "#101118");
+  base.addColorStop(0.5, "#1e202b");
+  base.addColorStop(1, "#101118");
+  g.fillStyle = base;
+  g.fillRect(0, 0, S, S);
+  let seed = 0x9e3779b9;
+  const rnd = (): number => {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    return ((seed >>> 0) % 100000) / 100000;
+  };
+  // Serat brushed vertikal sangat halus (ribuan garis alpha rendah).
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * S;
+    const light = rnd() > 0.5;
+    g.strokeStyle = light
+      ? `rgba(255,255,255,${0.012 + rnd() * 0.035})`
+      : `rgba(0,0,0,${0.03 + rnd() * 0.07})`;
+    g.lineWidth = 0.6 + rnd() * 1.6;
+    g.beginPath();
+    g.moveTo(x, -20);
+    g.bezierCurveTo(x + (rnd() - 0.5) * 26, S * 0.33, x + (rnd() - 0.5) * 26, S * 0.66, x + (rnd() - 0.5) * 14, S + 20);
+    g.stroke();
+  }
+  // Bintik mineral halus ala permukaan premium.
+  for (let i = 0; i < 16000; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 0.5 + rnd() * 1.5;
+    g.fillStyle = rnd() > 0.55
+      ? `rgba(255,244,220,${0.02 + rnd() * 0.06})`
+      : `rgba(0,0,0,${0.04 + rnd() * 0.09})`;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  // Kilau satin diagonal statis.
+  const sheen = g.createLinearGradient(0, 0, S, S);
+  sheen.addColorStop(0.34, "rgba(255,255,255,0)");
+  sheen.addColorStop(0.5, "rgba(255,240,214,0.05)");
+  sheen.addColorStop(0.66, "rgba(255,255,255,0)");
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, S, S);
+  boardPattern = ctx.createPattern(tex, "repeat");
+  // 2048px tekstur -> tile 512px CSS: supersample 4x, tetap tajam.
+  boardPattern?.setTransform(new DOMMatrix().scale(0.25));
+  return boardPattern;
+}
 
 // ---------- UI ----------
 ui.innerHTML = `
@@ -73,6 +172,7 @@ ui.innerHTML = `
         <option value="easy">Easy</option>
         <option value="medium" selected>Medium</option>
         <option value="hard">Hard</option>
+        <option value="expert">Expert</option>
       </select>
       <button class="btn" id="playDemo">▶ LAGU DEMO</button>
       <button class="btn alt" id="pickFile">🎵 LAGU SENDIRI</button>
@@ -457,7 +557,7 @@ function buildDemo(): { chart: Note[]; duration: number } {
         demoEvents.push({ time: t, play: (at) => leadNote(at, freq, hold > 0 ? hold : BEAT * 0.45) });
         chart.push({ time: t, lane, hold, hit: false, missed: false, holding: false, holdDone: false });
         // Chord note dobel di aksen (medium/hard)
-        if (difficulty !== "easy" && step % 4 === 0 && rand() < 0.45) {
+        if (difficulty !== "easy" && step % 4 === 0 && rand() < (difficulty === "expert" ? 0.7 : difficulty === "hard" ? 0.55 : 0.4)) {
           const lane2 = (lane + 2 + Math.floor(rand() * 2)) % LANES;
           if (lane2 !== lane) {
             chart.push({ time: t, lane: lane2, hold: 0, hit: false, missed: false, holding: false, holdDone: false });
@@ -708,7 +808,19 @@ function timeOfPhase(beats: number[], phase: number, periodSec: number): number 
 }
 
 function analyzeBuffer(buf: AudioBuffer): RawNote[] {
-  const cfg = DENSITY[density];
+  // Kerapatan chart lagu asli = kepadatan pilihan (Santai/Normal/Brutal)
+  // diskalakan kesulitan ala GH2: Easy note jarang & berjarak lega,
+  // Expert rapat & chord sering. Jadi ganti kesulitan terasa juga di
+  // lagu YouTube/file, bukan cuma kecepatan scroll-nya.
+  const baseCfg = DENSITY[density];
+  const diff = DIFF[difficulty];
+  const cfg = {
+    ...baseCfg,
+    thresholdK: baseCfg.thresholdK * (2 - diff.density) ,
+    globalGap: baseCfg.globalGap * diff.gapScale,
+    laneGap: baseCfg.laneGap * diff.gapScale,
+    chordProb: Math.min(0.8, baseCfg.chordProb * diff.density * 1.6),
+  };
   // Mono + downsample x2 bila sample rate tinggi: analisis lebih ringan,
   // resolusi waktu tetap ~23 ms per hop.
   const ch0 = buf.getChannelData(0);
@@ -975,8 +1087,10 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     const bpm = bpmOf(period);
     // Subdivisi: Santai 8th, Normal/Brutal 16th — tapi kalau lagu triplet/
     // shuffle (onset nempel grid 3 jauh lebih baik), pakai triplet.
-    let subdiv = density === "santai" ? 2 : 4;
-    if (density !== "santai" && beats.length > 4 && cands.length > 12) {
+    // Subdivisi grid ikut kesulitan: Easy/Medium maksimal 8th,
+    // Hard/Expert 16th (tetap tunduk pilihan Santai).
+    let subdiv = Math.min(density === "santai" ? 2 : 4, diff.subdiv);
+    if (density !== "santai" && diff.subdiv >= 4 && beats.length > 4 && cands.length > 12) {
       const capture = (sub: number): number => {
         let hit = 0;
         for (const c of cands) {
@@ -1361,7 +1475,8 @@ function pickVariant(chart: ImportedChart): { key: string; raw: RawNote[] } {
   const order: Record<Difficulty, string[]> = {
     easy: ["easy", "medium", "hard", "expert", "default"],
     medium: ["medium", "hard", "easy", "expert", "default"],
-    hard: ["expert", "hard", "medium", "easy", "default"],
+    hard: ["hard", "expert", "medium", "easy", "default"],
+    expert: ["expert", "hard", "medium", "easy", "default"],
   };
   for (const key of order[difficulty]) {
     const raw = chart.variants[key];
@@ -2574,31 +2689,64 @@ function draw(now: number): void {
   // Gitaris panggung di kiri (di belakang highway, di depan dinding).
   drawGuitarist(now, beatPulse);
 
-  // Permukaan highway = papan gitar (fretboard) kayu walnut gelap:
-  // gradasi kedalaman cokelat, serat kayu memanjang, binding krem di
-  // tepi, senar logam, fret wire + inlay mutiara yang berjalan.
+  // Papan premium gelap tenang: charcoal dalam, kilau tengah statis,
+  // glow tepi amber, inlay elegan diam. Tanpa serat kayu kasar dan
+  // tanpa fret berjalan (bikin pusing) — tekstur halus tidak bergerak.
+  const railGlow = Math.min(combo, 50) / 50;
+  // Glow luar papan (bayangan amber lembut di sekeliling tepi)
+  ctx.save();
   highwayPath();
-  const surf = ctx.createLinearGradient(0, top.y, 0, bot.y);
-  surf.addColorStop(0, "#73502e");
-  surf.addColorStop(0.35, "#573a1e");
-  surf.addColorStop(1, "#3a2410");
+  ctx.shadowColor = `rgba(255,166,66,${0.28 + railGlow * 0.4})`;
+  ctx.shadowBlur = (26 + railGlow * 22) * Math.min(DPR, 2); // glow diskalakan resolusi render, tetap halus di HD
+  ctx.fillStyle = "#0b0c10";
+  ctx.fill();
+  ctx.restore();
+  highwayPath();
+  const surf = ctx.createLinearGradient(top.left, 0, top.right, 0);
+  surf.addColorStop(0, "#0d0e13");
+  surf.addColorStop(0.28, "#171922");
+  surf.addColorStop(0.5, "#1d1f2a");
+  surf.addColorStop(0.72, "#171922");
+  surf.addColorStop(1, "#0d0e13");
   ctx.fillStyle = surf;
   ctx.fill();
-  // Rel tepi menyala: putih tipis, membara oranye saat kombo tinggi.
-  const railGlow = Math.min(combo, 50) / 50;
+  // Lapisan tekstur HD 2048 di atas permukaan (pattern supersample 4x).
+  const texPattern = getBoardPattern();
+  if (texPattern) {
+    highwayPath();
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = texPattern;
+    ctx.fill();
+    ctx.restore();
+  }
+  // Kedalaman vertikal sangat halus (jauh lebih gelap)
+  highwayPath();
+  const depth = ctx.createLinearGradient(0, top.y, 0, bot.y);
+  depth.addColorStop(0, "rgba(0,0,0,0.42)");
+  depth.addColorStop(0.45, "rgba(0,0,0,0)");
+  depth.addColorStop(1, "rgba(255,190,110,0.05)");
+  ctx.fillStyle = depth;
+  ctx.fill();
+  // Rel tepi dobel: glow amber lebar samar + garis krem tipis di dalam,
+  // membara oranye saat kombo tinggi.
   for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(side < 0 ? top.left : top.right, top.y);
-    ctx.lineTo(side < 0 ? bot.left : bot.right, bot.y);
-    ctx.strokeStyle = `rgba(255,${Math.round(232 - railGlow * 60)},${Math.round(196 - railGlow * 110)},${0.55 + railGlow * 0.4})`;
-    ctx.lineWidth = 3.5 + railGlow * 2;
+    const x0 = side < 0 ? top.left : top.right;
+    const x1 = side < 0 ? bot.left : bot.right;
+    ctx.beginPath(); ctx.moveTo(x0, top.y); ctx.lineTo(x1, bot.y);
+    ctx.strokeStyle = `rgba(255,166,66,${0.16 + railGlow * 0.3})`;
+    ctx.lineWidth = 7 + railGlow * 5;
+    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, top.y); ctx.lineTo(x1, bot.y);
+    ctx.strokeStyle = `rgba(255,${Math.round(236 - railGlow * 56)},${Math.round(204 - railGlow * 104)},${0.62 + railGlow * 0.33})`;
+    ctx.lineWidth = 1.8 + railGlow * 1.2;
     ctx.stroke();
   }
   ctx.beginPath();
   ctx.moveTo(top.left, top.y);
   ctx.lineTo(top.right, top.y);
-  ctx.strokeStyle = "rgba(255,210,140,0.5)";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255,214,150,0.4)";
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 
   const t = phase === "menu" || phase === "over" ? -10 : songTime();
@@ -2618,27 +2766,40 @@ function draw(now: number): void {
     ctx.lineTo(b.x + b.laneW / 2, b.y);
     ctx.lineTo(b.x - b.laneW / 2, b.y);
     ctx.closePath();
-    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.fillStyle = "rgba(255,255,255,0.02)";
     ctx.fill();
   }
-  // Serat kayu memanjang papan: garis cokelat/amber samar mengikuti
-  // perspektif, pola tetap (deterministik) supaya tidak berkedip.
-  for (let i = 0; i < 26; i++) {
-    const frac = (i + 0.5) / 26;
-    const wob = Math.sin(i * 37.7) * 0.012;
+  // Serat perspektif sangat halus di atas tekstur HD: 160 garis alpha
+  // rendah mengikuti arah papan (statis, tidak bergerak/berkedip) —
+  // memberi arah kedalaman tanpa pola kasar yang bikin pusing.
+  for (let i = 0; i < 160; i++) {
+    const frac = (i + 0.5) / 160;
     const a = getHighwayBounds(0);
     const b = getHighwayBounds(1.04);
-    const mid = getHighwayBounds(0.52);
     ctx.beginPath();
     ctx.moveTo(a.left + a.width * frac, a.y);
-    ctx.quadraticCurveTo(
-      mid.left + mid.width * (frac + wob), mid.y,
-      b.left + b.width * frac, b.y);
-    ctx.strokeStyle = i % 3 === 0 ? "rgba(232,176,110,0.16)" : "rgba(20,10,2,0.28)";
-    ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.4;
+    ctx.lineTo(b.left + b.width * frac, b.y);
+    ctx.strokeStyle = i % 2 ? "rgba(255,255,255,0.012)" : "rgba(0,0,0,0.035)";
+    ctx.lineWidth = 0.7;
     ctx.stroke();
   }
-  // Enam senar logam di atas papan (di bawah note, di atas kayu)
+  // Kilau satin statis miring di tengah papan (seperti pantulan lampu
+  // panggung di permukaan premium), sangat samar.
+  {
+    const a = getHighwayBounds(0);
+    const b = getHighwayBounds(1.04);
+    const sheen = ctx.createLinearGradient(a.left, 0, a.right, 0);
+    sheen.addColorStop(0.32, "rgba(255,255,255,0)");
+    sheen.addColorStop(0.5, "rgba(255,240,214,0.055)");
+    sheen.addColorStop(0.68, "rgba(255,255,255,0)");
+    ctx.beginPath();
+    ctx.moveTo(a.left, a.y); ctx.lineTo(a.right, a.y);
+    ctx.lineTo(b.right, b.y); ctx.lineTo(b.left, b.y);
+    ctx.closePath();
+    ctx.fillStyle = sheen;
+    ctx.fill();
+  }
+  // Enam senar tipis samar di atas papan (di bawah note)
   for (let i = 0; i < 6; i++) {
     const frac = 0.06 + (i / 5) * 0.88;
     const a = getHighwayBounds(0);
@@ -2646,8 +2807,8 @@ function draw(now: number): void {
     ctx.beginPath();
     ctx.moveTo(a.left + a.width * frac, a.y);
     ctx.lineTo(b.left + b.width * frac, b.y);
-    ctx.strokeStyle = `rgba(245,238,220,${0.26 + (i === 2 || i === 3 ? 0.12 : 0)})`;
-    ctx.lineWidth = i < 3 ? 1.6 : 1.1;
+    ctx.strokeStyle = "rgba(245,238,220,0.13)";
+    ctx.lineWidth = 1;
     ctx.stroke();
   }
   // Kilat lane saat ditekan (datar, di dalam pagar)
@@ -2665,7 +2826,7 @@ function draw(now: number): void {
     ctx.fill();
   }
   // Garis pemisah lane statis
-  ctx.strokeStyle = "rgba(255,255,255,0.16)";
+  ctx.strokeStyle = "rgba(255,255,255,0.08)";
   ctx.lineWidth = 1;
   for (let lane = 1; lane < LANES; lane++) {
     const a = getHighwayBounds(0);
@@ -2675,60 +2836,35 @@ function draw(now: number): void {
     ctx.lineTo(b.left + (b.width / LANES) * lane, b.y);
     ctx.stroke();
   }
-  // Fret wire logam + inlay mutiara: tiap beat satu fret melintang
-  // papan, inlay titik di tengah (dobel tiap 4 fret, kayak fret 12).
-  // Berjalan mengikuti lagu, terpotong pagar oleh clip di atas.
-  {
-    const beatLen = lastSource === "demo" ? BEAT : songBeat ? 60 / songBeat.bpm : 0.5;
-    const fretTimes: Array<{ idx: number; time: number }> = [];
-    if (phase === "playing" || phase === "paused") {
-      if (lastSource !== "demo" && songBeat && songBeat.beats.length) {
-        songBeat.beats.forEach((bt, i) => {
-          if (bt >= t - 0.05 && bt < t + approach) fretTimes.push({ idx: i, time: bt });
-        });
-      } else {
-        const firstIdx = Math.ceil(t / beatLen);
-        for (let i = firstIdx; i * beatLen < t + approach; i++) fretTimes.push({ idx: i, time: i * beatLen });
+  // Inlay elegan DIAM (mother-of-pearl): belah ketupat kecil di tengah
+  // papan pada kedalaman tetap + titik dobel di tengah. Tidak bergerak
+  // mengikuti lagu, alpha rendah — aksen premium, bukan distraksi.
+  for (const [pIn, kind] of [[0.16, "diamond"], [0.34, "diamond"], [0.52, "double"], [0.7, "diamond"], [0.86, "diamond"]] as Array<[number, string]>) {
+    const bi = getHighwayBounds(pIn);
+    const cx = bi.left + bi.width / 2;
+    const r = Math.max(3, bi.width * 0.02);
+    const pearl = ctx.createRadialGradient(cx - r * 0.3, bi.y - r * 0.3, r * 0.1, cx, bi.y, r * 1.4);
+    pearl.addColorStop(0, "rgba(255,252,244,0.62)");
+    pearl.addColorStop(0.6, "rgba(226,216,196,0.4)");
+    pearl.addColorStop(1, "rgba(190,178,152,0.22)");
+    ctx.fillStyle = pearl;
+    if (kind === "double") {
+      for (const off of [-0.14, 0.14]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + bi.width * off, bi.y, r * 0.62, r * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     } else {
-      for (let i = 1; i <= 5; i++) fretTimes.push({ idx: i, time: i * beatLen });
-    }
-    for (const { idx, time: fretTime } of fretTimes) {
-      const p = phase === "playing" || phase === "paused"
-        ? 1 - (fretTime - t) / approach
-        : idx / 6;
-      if (p < 0.02 || p > 1) continue;
-      const b = getHighwayBounds(p);
       ctx.beginPath();
-      ctx.moveTo(b.left, b.y);
-      ctx.lineTo(b.right, b.y);
-      ctx.strokeStyle = "rgba(226,218,198,0.34)";
-      ctx.lineWidth = 1 + p * 1.6;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(b.left, b.y + 1 + p * 1.6);
-      ctx.lineTo(b.right, b.y + 1 + p * 1.6);
-      ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.moveTo(cx, bi.y - r * 0.62);
+      ctx.lineTo(cx + r, bi.y);
+      ctx.lineTo(cx, bi.y + r * 0.62);
+      ctx.lineTo(cx - r, bi.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,214,150,0.28)";
       ctx.lineWidth = 1;
       ctx.stroke();
-      // Inlay mutiara di antara fret ini dan fret berikutnya
-      const pIn = p - (beatLen / approach) * 0.5;
-      if (pIn > 0.04) {
-        const bi = getHighwayBounds(pIn);
-        const r = Math.max(2, bi.width * 0.016);
-        const dots = ((idx % 4) + 4) % 4 === 0 ? [0.36, 0.64] : [0.5];
-        for (const frac of dots) {
-          ctx.beginPath();
-          ctx.ellipse(bi.left + bi.width * frac, bi.y, r, r * 0.55, 0, 0, Math.PI * 2);
-          const pearl = ctx.createRadialGradient(
-            bi.left + bi.width * frac - r * 0.3, bi.y - r * 0.2, r * 0.1,
-            bi.left + bi.width * frac, bi.y, r);
-          pearl.addColorStop(0, "rgba(255,252,240,0.95)");
-          pearl.addColorStop(1, "rgba(196,186,160,0.75)");
-          ctx.fillStyle = pearl;
-          ctx.fill();
-        }
-      }
     }
   }
   // Ekor hold + note puck gepeng (jauh dulu), fade sesudah receptor

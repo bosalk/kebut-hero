@@ -48,8 +48,8 @@ mau bersih-bersih.
 - **Gitaris panggung** di kiri highway: strum tiap note kena, headbang
   mengikuti beat yang makin liar ikut kombo, tangan kiri geser di neck
   mengikuti lane, nunduk lesu tiap miss, lompat + gitar berapi di kombo
-  tinggi. Highway-nya **papan gitar kayu**: serat walnut, enam senar
-  logam, fret wire + inlay mutiara yang berjalan mengikuti lagu.
+  tinggi. Highway-nya **papan premium gelap tenang**: glow tepi amber, inlay elegan diam, enam senar tipis samar,
+  tekstur halus statis — tanpa serat kayu kasar dan fret berjalan yang bikin pusing.
 
 ## Stick / gitar USB
 
@@ -131,6 +131,6 @@ YouTube, chart impor), jadi pencetan terasa nempel di garis.
 
 ## Level
 
-Easy / Medium / Hard mengubah kecepatan note dan lebar jendela timing
+Easy / Medium / Hard / Expert ala Guitar Hero 2: kecepatan scroll (2,80 / 1,95 / 1,15 / 0,90 detik tempuh note), kerapatan note, dan lebar jendela timing naik bertahap — Hard jauh lebih kencang dari Medium, Expert paling kencang dan rapat
 (serta section chart file yang dipilih). Kepadatan Santai/Normal/Brutal
 terpisah dari level.
