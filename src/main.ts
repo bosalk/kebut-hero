@@ -2466,6 +2466,355 @@ function getLaneCenter(lane: number, p: number): { x: number; y: number; laneW: 
 // di neck mengikuti lane terakhir, nunduk lesu + gitar droop tiap miss,
 // lompat kecil + api di gitar di kombo tinggi. Gerakan semua terikat
 // beat/kombo dan amplitudo dibatasi — hidup, tapi tidak bikin mabok.
+// ---------- Podium + NPC band ----------
+// Podium bertingkat di kanan panggung: drummer di tier atas, bassist
+// tengah, vokalis depan (sejajar gitaris kiri). Semua animasi terikat
+// beat lagu + kombo: drummer mukul bergantian tiap beat, bassist
+// metik senar, vokalis nyanyi mulut kebuka ikut beat dan angkat
+// tangan di kombo tinggi. Miss bikin mereka nunduk bareng gitaris.
+function drawPodium(cx: number, topY: number, w: number, h: number, beatPulse: number, rgb: string): void {
+  // Platform trapesium: permukaan atas + muka depan + strip lampu tepi
+  // berdenyut beat (biru saat Star Power).
+  const skew = w * 0.16;
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2, topY);
+  ctx.lineTo(cx + w / 2, topY);
+  ctx.lineTo(cx + w / 2 + skew, topY + h * 0.34);
+  ctx.lineTo(cx - w / 2 - skew, topY + h * 0.34);
+  ctx.closePath();
+  const surf = ctx.createLinearGradient(0, topY, 0, topY + h * 0.34);
+  surf.addColorStop(0, "#3a3358");
+  surf.addColorStop(1, "#241e3d");
+  ctx.fillStyle = surf;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2 - skew, topY + h * 0.34);
+  ctx.lineTo(cx + w / 2 + skew, topY + h * 0.34);
+  ctx.lineTo(cx + w / 2 + skew * 0.7, topY + h);
+  ctx.lineTo(cx - w / 2 - skew * 0.7, topY + h);
+  ctx.closePath();
+  const face = ctx.createLinearGradient(0, topY + h * 0.34, 0, topY + h);
+  face.addColorStop(0, "#1c1730");
+  face.addColorStop(1, "#0d0a18");
+  ctx.fillStyle = face;
+  ctx.fill();
+  // Strip lampu tepi podium
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2 - skew, topY + h * 0.34);
+  ctx.lineTo(cx + w / 2 + skew, topY + h * 0.34);
+  ctx.strokeStyle = `rgba(${rgb},${0.35 + 0.5 * beatPulse})`;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = `rgba(${rgb},0.9)`;
+  ctx.shadowBlur = 12 + 14 * beatPulse;
+  ctx.stroke();
+  ctx.restore();
+  // Sorot lantai di permukaan
+  const spot = ctx.createRadialGradient(cx, topY + h * 0.16, 4, cx, topY + h * 0.16, w * 0.55);
+  spot.addColorStop(0, `rgba(${rgb},${0.13 + 0.11 * beatPulse})`);
+  spot.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = spot;
+  ctx.beginPath();
+  ctx.ellipse(cx, topY + h * 0.16, w * 0.55, h * 0.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBand(now: number, beatPulse: number): void {
+  const botW = Math.min(W * 0.92, 580) * camZoom;
+  const sideSpace = Math.max(0, (W - botW) / 2);
+  const narrow = W < 820;
+  const s = Math.max(0.62, Math.min(1.28, H / 640)) * (narrow ? 0.72 : 1);
+  const cx = W - (sideSpace > 170 ? sideSpace / 2 : 62 * s) + camX * 0.35;
+  const playing = phase === "playing" || phase === "paused";
+  const beatPhase = playing ? beatPhaseAt(songTime() - syncOffsetMs / 1000) : now / 620;
+  const energy = reducedMotion ? 0
+    : combo >= 40 ? 1 : combo >= 25 ? 0.8 : combo >= 10 ? 0.55 : playing ? 0.35 : 0.2;
+  const missAge = now - guitaristMissAt;
+  const slump = missAge < 750 && !reducedMotion ? Math.sin(Math.PI * missAge / 750) : 0;
+  const rgb = starActive ? "87,200,255" : encoreActive ? "255,94,140" : "255,183,80";
+  const bob = reducedMotion ? 0 : Math.abs(Math.sin(beatPhase * Math.PI)) * (2 + energy * 6) * s;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Podium bertingkat kanan + tier depan kiri di bawah gitaris.
+  const podW = Math.min(sideSpace * 1.7, 300 * s);
+  // NPC digeser menyamping antar-tier biar tidak numpuk kayak totem.
+  const drumX = cx + 92 * s, bassX = cx - 102 * s, vocX = cx + 82 * s;
+  drawPodium(drumX, H * 0.385, podW * 0.72, 34 * s, beatPulse, rgb);
+  drawPodium(bassX, H * 0.655, podW * 0.8, 40 * s, beatPulse, rgb);
+  drawPodium(vocX, H * 0.925, podW * 0.92, 46 * s, beatPulse, rgb);
+  const gCx = (sideSpace > 170 ? sideSpace / 2 : 62 * s) + camX * 0.35;
+  drawPodium(gCx, H * 0.925, podW * 1.08, 46 * s, beatPulse, rgb);
+
+  const head = (x: number, y: number, r: number, hair: string, style: number): void => {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#f2b183"; ctx.fill();
+    ctx.strokeStyle = "rgba(90,45,20,0.55)"; ctx.lineWidth = 2 * s; ctx.stroke();
+    ctx.fillStyle = hair;
+    if (style === 0) { // mohawk vokalis
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(x + i * r * 0.32 - r * 0.18, y - r * 0.72);
+        ctx.lineTo(x + i * r * 0.32, y - r * (1.55 - Math.abs(i) * 0.22));
+        ctx.lineTo(x + i * r * 0.32 + r * 0.18, y - r * 0.72);
+        ctx.closePath(); ctx.fill();
+      }
+    } else if (style === 1) { // rambut panjang bassist
+      ctx.beginPath();
+      ctx.ellipse(x, y + r * 0.25, r * 1.08, r * 1.35, 0, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.fill();
+      ctx.fillRect(x - r * 1.08, y - r * 0.2, r * 0.42, r * 1.9);
+      ctx.fillRect(x + r * 0.66, y - r * 0.2, r * 0.42, r * 1.9);
+      ctx.beginPath(); ctx.arc(x, y, r * 0.92, 0, Math.PI * 2);
+      ctx.fillStyle = "#f2b183"; ctx.fill();
+      ctx.fillStyle = hair;
+      ctx.beginPath(); ctx.arc(x, y - r * 0.28, r * 0.95, Math.PI, Math.PI * 2); ctx.fill();
+    } else { // bandana drummer
+      ctx.beginPath(); ctx.arc(x, y - r * 0.18, r * 1.02, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x - r * 1.02, y - r * 0.34, r * 2.04, r * 0.34);
+      ctx.beginPath();
+      ctx.moveTo(x + r * 0.95, y - r * 0.2);
+      ctx.lineTo(x + r * 1.45, y + r * 0.35 + bob * 0.4);
+      ctx.lineTo(x + r * 0.8, y + r * 0.25);
+      ctx.closePath(); ctx.fill();
+    }
+    // Mata: X saat miss, merem nikmat kombo tinggi, biasa selain itu
+    ctx.strokeStyle = "#241a12"; ctx.fillStyle = "#241a12"; ctx.lineWidth = 2.6 * s;
+    if (slump > 0.35) {
+      for (const dir of [-1, 1]) {
+        const ex = x + dir * r * 0.36;
+        ctx.beginPath();
+        ctx.moveTo(ex - r * 0.16, y + r * 0.02); ctx.lineTo(ex + r * 0.16, y + r * 0.3);
+        ctx.moveTo(ex + r * 0.16, y + r * 0.02); ctx.lineTo(ex - r * 0.16, y + r * 0.3);
+        ctx.stroke();
+      }
+    } else if (combo >= 25 && playing) {
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(x + dir * r * 0.36, y + r * 0.08, r * 0.2, Math.PI * 0.1, Math.PI * 0.9);
+        ctx.stroke();
+      }
+    } else {
+      for (const dir of [-1, 1]) {
+        ctx.beginPath(); ctx.arc(x + dir * r * 0.36, y + r * 0.16, r * 0.11, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  };
+  const torso = (x: number, shoulderY: number, hipY: number, wdt: number, jacket: string, shirtC: string): void => {
+    ctx.beginPath();
+    ctx.moveTo(x - wdt, shoulderY); ctx.lineTo(x + wdt, shoulderY);
+    ctx.lineTo(x + wdt * 0.8, hipY); ctx.lineTo(x - wdt * 0.8, hipY);
+    ctx.closePath(); ctx.fillStyle = jacket; ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - wdt * 0.38, shoulderY + 4 * s); ctx.lineTo(x + wdt * 0.42, shoulderY + 4 * s);
+    ctx.lineTo(x + wdt * 0.32, hipY); ctx.lineTo(x - wdt * 0.32, hipY);
+    ctx.closePath(); ctx.fillStyle = shirtC; ctx.fill();
+  };
+  const legs = (x: number, hipY: number, feetY: number, spread: number): void => {
+    for (const dir of [-1, 1]) {
+      ctx.strokeStyle = "#2c2748"; ctx.lineWidth = 19 * s;
+      ctx.beginPath();
+      ctx.moveTo(x + dir * 12 * s, hipY);
+      ctx.lineTo(x + dir * spread * 0.75, (hipY + feetY) / 2 + bob * 0.5);
+      ctx.lineTo(x + dir * spread, feetY - 7 * s);
+      ctx.stroke();
+      ctx.strokeStyle = "#0d0b16"; ctx.lineWidth = 12 * s;
+      ctx.beginPath();
+      ctx.moveTo(x + dir * spread - 8 * s, feetY - 3 * s);
+      ctx.lineTo(x + dir * spread + 16 * s, feetY - 3 * s);
+      ctx.stroke();
+    }
+  };
+
+  // ---- Drummer di tier atas (kecil, di belakang kit) ----
+  {
+    const ds = s * 0.78;
+    const dx = drumX, feetY = H * 0.40, hipY = feetY - 52 * ds, shY = hipY - 62 * ds + slump * 12 * ds;
+    const headY = shY - 34 * ds + bob * 0.7 + slump * 14 * ds;
+    torso(dx, shY, hipY + 16 * ds, 30 * ds, "#1f3a4d", "#57c8ff");
+    head(dx, headY, 23 * ds, "#ff4757", 2);
+    // Kit: kick, snare, tom, hi-hat, cymbal
+    const kitY = feetY - 6 * ds;
+    ctx.beginPath(); ctx.arc(dx, kitY - 26 * ds, 34 * ds, 0, Math.PI * 2);
+    ctx.fillStyle = "#171423"; ctx.fill();
+    ctx.strokeStyle = `rgba(${rgb},0.85)`; ctx.lineWidth = 3.4 * ds; ctx.stroke();
+    ctx.beginPath(); ctx.arc(dx, kitY - 26 * ds, 15 * ds, 0, Math.PI * 2);
+    ctx.fillStyle = "#2c2748"; ctx.fill();
+    ctx.fillStyle = "#ffd76a";
+    ctx.font = `900 ${15 * ds}px system-ui, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("K", dx, kitY - 25 * ds);
+    for (const dir of [-1, 1]) {
+      // Tom
+      ctx.beginPath(); ctx.ellipse(dx + dir * 38 * ds, kitY - 52 * ds, 17 * ds, 11 * ds, dir * 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = "#3a2c5e"; ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.6 * ds; ctx.stroke();
+      // Cymbal berkilat tiap beat
+      const cymY = kitY - 92 * ds + (dir < 0 ? 8 * ds : 0);
+      ctx.strokeStyle = "rgba(200,200,220,0.6)"; ctx.lineWidth = 2.4 * ds;
+      ctx.beginPath(); ctx.moveTo(dx + dir * 62 * ds, kitY); ctx.lineTo(dx + dir * 62 * ds, cymY); ctx.stroke();
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.beginPath(); ctx.ellipse(dx + dir * 62 * ds, cymY, 27 * ds, 6.5 * ds, dir * 0.12, 0, Math.PI * 2);
+      const cg = ctx.createLinearGradient(dx + dir * 35 * ds, 0, dx + dir * 90 * ds, 0);
+      cg.addColorStop(0, "rgba(180,130,30,0.95)");
+      cg.addColorStop(0.5, `rgba(255,224,120,${0.75 + 0.25 * beatPulse})`);
+      cg.addColorStop(1, "rgba(180,130,30,0.95)");
+      ctx.fillStyle = cg; ctx.fill();
+      ctx.restore();
+    }
+    // Lengan + stik mukul bergantian: kiri di beat genap, kanan ganjil;
+    // kombo tinggi dua-duanya naik lebih tinggi.
+    const beatIdx = Math.floor(beatPhase);
+    for (const dir of [-1, 1]) {
+      const active = playing && !reducedMotion && ((beatIdx % 2 === 0) === (dir < 0));
+      const frac = ((beatPhase % 1) + 1) % 1;
+      const hit = active ? Math.pow(1 - frac, 2) : 0.25 + 0.2 * Math.sin(now / 300 + dir);
+      const raise = (combo >= 25 && playing ? 26 : 14) * ds;
+      const handX = dx + dir * (44 + hit * 14) * ds;
+      const handY = kitY - (58 + (1 - hit) * raise) * ds + slump * 16 * ds;
+      ctx.strokeStyle = "#1f3a4d"; ctx.lineWidth = 14 * ds;
+      ctx.beginPath();
+      ctx.moveTo(dx + dir * 28 * ds, shY + 8 * ds);
+      ctx.quadraticCurveTo(dx + dir * 52 * ds, shY + 34 * ds, handX, handY);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(handX, handY, 8 * ds, 0, Math.PI * 2);
+      ctx.fillStyle = "#f2b183"; ctx.fill();
+      // Stik
+      ctx.strokeStyle = "#e8c890"; ctx.lineWidth = 3.4 * ds;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.lineTo(handX + dir * 16 * ds, handY - (20 - hit * 26) * ds);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(handX + dir * 16 * ds, handY - (20 - hit * 26) * ds, 3.6 * ds, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff3d6"; ctx.fill();
+    }
+  }
+
+  // ---- Bassist di tier tengah ----
+  {
+    const bs = s * 0.9;
+    const bx = bassX + Math.sin(beatPhase * Math.PI) * 4 * bs;
+    const feetY = H * 0.68 - bob * 0.5, hipY = feetY - 104 * bs, shY = hipY - 82 * bs + slump * 14 * bs;
+    const headY = shY - 40 * bs + bob + slump * 16 * bs;
+    legs(bx, hipY, feetY, 40 * bs);
+    torso(bx, shY, hipY + 6 * bs, 31 * bs, "#123524", "#2ed573");
+    // Bass panjang miring, body di pinggul kiri, neck naik kanan
+    const gX = bx - 20 * bs, gY = hipY - 18 * bs + slump * 14 * bs;
+    const gAng = -0.62 + (reducedMotion ? 0 : Math.sin(beatPhase * Math.PI * 2) * 0.04 * (0.5 + energy));
+    ctx.save();
+    ctx.translate(gX, gY); ctx.rotate(gAng);
+    ctx.fillStyle = "#33241a";
+    ctx.fillRect(14 * bs, -6 * bs, 150 * bs, 12 * bs);
+    ctx.fillStyle = "#1c120c";
+    ctx.fillRect(162 * bs, -9 * bs, 26 * bs, 17 * bs);
+    ctx.strokeStyle = "rgba(245,238,220,0.75)"; ctx.lineWidth = 1.1 * bs;
+    for (const off of [-3.4, -1.1, 1.1, 3.4]) {
+      ctx.beginPath(); ctx.moveTo(-30 * bs, off * bs); ctx.lineTo(186 * bs, off * 0.6 * bs); ctx.stroke();
+    }
+    const bg2 = ctx.createRadialGradient(-6 * bs, -10 * bs, 5 * bs, 0, 0, 52 * bs);
+    bg2.addColorStop(0, "#3ddc84"); bg2.addColorStop(0.6, "#128a4c"); bg2.addColorStop(1, "#075e30");
+    ctx.beginPath();
+    ctx.ellipse(-16 * bs, 13 * bs, 34 * bs, 27 * bs, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(15 * bs, -10 * bs, 23 * bs, 18 * bs, 0.35, 0, Math.PI * 2);
+    ctx.fillStyle = bg2; ctx.fill();
+    ctx.strokeStyle = "rgba(4,40,20,0.9)"; ctx.lineWidth = 3 * bs; ctx.stroke();
+    ctx.fillStyle = "#0d0b16"; ctx.fillRect(-4 * bs, -4 * bs, 22 * bs, 8 * bs);
+    ctx.restore();
+    // Tangan kiri di neck, kanan metik di body ikut beat
+    const handL = { x: gX + Math.cos(gAng) * 108 * bs, y: gY + Math.sin(gAng) * 108 * bs + 7 * bs };
+    ctx.strokeStyle = "#123524"; ctx.lineWidth = 15 * bs;
+    ctx.beginPath();
+    ctx.moveTo(bx + 28 * bs, shY + 8 * bs);
+    ctx.quadraticCurveTo(bx + 58 * bs, shY + 40 * bs, handL.x, handL.y);
+    ctx.stroke();
+    const pluck = reducedMotion ? 0 : Math.sin(beatPhase * Math.PI * 4) * (3 + energy * 6) * bs;
+    const handR = { x: gX + 8 * bs, y: gY - 16 * bs + pluck };
+    ctx.beginPath();
+    ctx.moveTo(bx - 28 * bs, shY + 8 * bs);
+    ctx.quadraticCurveTo(bx - 54 * bs, shY + 46 * bs, handR.x, handR.y);
+    ctx.stroke();
+    for (const h of [handL, handR]) {
+      ctx.beginPath(); ctx.arc(h.x, h.y, 9 * bs, 0, Math.PI * 2);
+      ctx.fillStyle = "#c97e4e"; ctx.fill();
+    }
+    head(bx, headY, 25 * bs, "#14100e", 1);
+    // Mulut senyum santai / manyun miss
+    ctx.strokeStyle = "#241a12"; ctx.lineWidth = 2.6 * bs;
+    ctx.beginPath();
+    if (slump > 0.35) ctx.arc(bx, headY + 22 * bs, 7 * bs, Math.PI * 1.15, Math.PI * 1.85);
+    else ctx.arc(bx, headY + 11 * bs, 9 * bs, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+
+  // ---- Vokalis di tier depan ----
+  {
+    const vs = s;
+    const jump = combo >= 25 && playing && !reducedMotion ? Math.abs(Math.sin(now / 280)) * 8 * vs : 0;
+    const vx = vocX - 6 * vs, feetY = H * 0.94 - jump, hipY = feetY - 112 * vs, shY = hipY - 88 * vs + slump * 15 * vs;
+    const headY = shY - 43 * vs + bob * 0.8 + slump * 18 * vs;
+    legs(vx, hipY, feetY, 42 * vs);
+    torso(vx, shY, hipY + 7 * vs, 32 * vs, "#4d1220", "#ff4757");
+    // Stand mic miring di depan vokalis
+    const micX = vx - 44 * vs, micTopY = headY + 12 * vs;
+    ctx.strokeStyle = "#3a3f52"; ctx.lineWidth = 4.4 * vs;
+    ctx.beginPath(); ctx.moveTo(micX + 16 * vs, feetY); ctx.lineTo(micX, micTopY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(micX - 2 * vs, feetY); ctx.lineTo(micX + 34 * vs, feetY); ctx.stroke();
+    ctx.save();
+    ctx.translate(micX - 4 * vs, micTopY - 6 * vs); ctx.rotate(0.7);
+    ctx.fillStyle = "#22263a";
+    ctx.beginPath(); ctx.ellipse(0, 0, 10 * vs, 13 * vs, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1.4 * vs;
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath(); ctx.moveTo(i * 4 * vs, -11 * vs); ctx.lineTo(i * 4 * vs, 11 * vs); ctx.stroke();
+    }
+    ctx.fillStyle = "#0d0b16"; ctx.fillRect(-3.4 * vs, 10 * vs, 6.8 * vs, 16 * vs);
+    ctx.restore();
+    // Tangan kiri megang stand, kanan angkat di kombo tinggi / nunjuk penonton
+    ctx.strokeStyle = "#4d1220"; ctx.lineWidth = 16 * vs;
+    ctx.beginPath();
+    ctx.moveTo(vx - 30 * vs, shY + 8 * vs);
+    ctx.quadraticCurveTo(vx - 56 * vs, shY + 40 * vs, micX + 8 * vs, micTopY + 42 * vs);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(micX + 8 * vs, micTopY + 42 * vs, 9 * vs, 0, Math.PI * 2);
+    ctx.fillStyle = "#f2b183"; ctx.fill();
+    const raise = combo >= 25 && playing && !reducedMotion;
+    const wave = reducedMotion ? 0 : Math.sin(now / 240) * 10 * vs;
+    const handR = raise
+      ? { x: vx + 58 * vs + wave, y: shY - 62 * vs }
+      : { x: vx + 56 * vs, y: shY + 34 * vs + bob };
+    ctx.beginPath();
+    ctx.moveTo(vx + 30 * vs, shY + 8 * vs);
+    ctx.quadraticCurveTo(vx + 58 * vs, shY + (raise ? -26 : 30) * vs, handR.x, handR.y);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(handR.x, handR.y, 9.5 * vs, 0, Math.PI * 2);
+    ctx.fillStyle = "#f2b183"; ctx.fill();
+    if (raise) { // jari metal \m/
+      ctx.strokeStyle = "#f2b183"; ctx.lineWidth = 3.6 * vs;
+      ctx.beginPath();
+      ctx.moveTo(handR.x - 5 * vs, handR.y - 6 * vs); ctx.lineTo(handR.x - 9 * vs, handR.y - 19 * vs);
+      ctx.moveTo(handR.x + 5 * vs, handR.y - 6 * vs); ctx.lineTo(handR.x + 9 * vs, handR.y - 19 * vs);
+      ctx.stroke();
+    }
+    head(vx, headY, 26 * vs, "#ff8c1a", 0);
+    // Mulut nyanyi kebuka ikut beatPulse, manyun saat miss
+    if (slump > 0.35) {
+      ctx.strokeStyle = "#241a12"; ctx.lineWidth = 2.8 * vs;
+      ctx.beginPath(); ctx.arc(vx, headY + 24 * vs, 8 * vs, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(vx - 3 * vs, headY + 16 * vs, 7.5 * vs, (3.5 + beatPulse * 5.5 + energy * 2) * vs, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#7a2d1a"; ctx.fill();
+      ctx.fillStyle = "#ff8fa3";
+      ctx.beginPath(); ctx.ellipse(vx - 3 * vs, headY + 19 * vs, 4.4 * vs, 2.4 * vs, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawGuitarist(now: number, beatPulse: number): void {
   const botW = Math.min(W * 0.92, 580) * camZoom;
   const sideSpace = Math.max(0, (W - botW) / 2);
@@ -2971,7 +3320,8 @@ function draw(now: number): void {
     ctx.fill();
   }
 
-  // Gitaris panggung di kiri (di belakang highway, di depan dinding).
+  // Podium + NPC band kanan, lalu gitaris kiri (di belakang highway).
+  drawBand(now, beatPulse);
   drawGuitarist(now, beatPulse);
 
   // Papan premium gelap tenang: charcoal dalam, kilau tengah statis,
