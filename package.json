@@ -1,0 +1,17 @@
+{
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  },
+  "name": "guitar-hero-web",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite --host",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "start": "node server.mjs"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

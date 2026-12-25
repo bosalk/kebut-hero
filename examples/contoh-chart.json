@@ -1,0 +1,17 @@
+{
+  "title": "Contoh Chart KEBUT HERO",
+  "bpm": 140,
+  "offset": 0,
+  "notes": [
+    { "beat": 4, "lane": 0 },
+    { "beat": 5, "lane": 1 },
+    { "beat": 6, "lane": 2 },
+    { "beat": 7, "lane": 3 },
+    { "beat": 8, "lane": 4, "hold": 0.86 },
+    { "time": 4.29, "lane": 2 },
+    { "time": 4.71, "lane": 1 },
+    { "time": 5.14, "lane": 0 },
+    { "time": 5.57, "lane": 1 },
+    { "time": 6.0, "lane": 2, "hold": 1.2 }
+  ]
+}
