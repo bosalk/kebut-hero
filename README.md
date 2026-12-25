@@ -6,6 +6,7 @@ Tempel link YouTube lagu rock, chart-nya dibuat dari ketukan lagu aslinya.
 ## Jalanin (satu perintah)
 
 ```bash
+git clone https://github.com/bosalk/kebut-hero.git
 npm install
 npm run dev
 ```
