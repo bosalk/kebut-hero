@@ -41,6 +41,17 @@ mau bersih-bersih.
 - Note panjang: tahan tombolnya. **Esc/P**: jeda.
 - **[ ]**: geser offset ±50 ms saat main.
 - Skor, kombo ×1–×4, meter penonton, nilai S/A/B/C/D, skor terbaik tersimpan.
+- **⭐ Star Power**: note biru berbintang ngisi meter Star Power (note biasa
+  juga ngisi sedikit). Meter ≥50% → pencet **Space**, **miringkan stick/gitar**,
+  atau tombol stick hasil mapping slot Star Power (preset: Select). Layar jadi
+  **biru berapi**, note biru, **skor dobel** (×2–×8), miss lebih ringan, meter
+  terkuras ~15 detik dari penuh.
+- **🎸 Solo**: bagian terpadat lagu (dihitung dari chart-nya) ditandai cincin
+  emas + banner SOLO; selesai solo dapat bonus sesuai persen kena
+  (≥95% = +5.000).
+- **🔥 Encore + firework**: 15% terakhir lagu penonton menggila (tangan naik,
+  confetti, health nambah pelan); lagu selesai ditutup **firework** di belakang
+  panel hasil.
 - **Hit "tas tas tas"**: tiap note kena receptor menghentak (squash) dan
   meledak bintang sparkle + percikan streak + shockwave dobel + flash +
   semburan api, layar bergetar tipis terkendali. Tiap kelipatan kombo
@@ -56,7 +67,7 @@ mau bersih-bersih.
 
 Klik **🎸 MAPPING STICK**. Indeks tombol Gamepad API beda-beda tiap merek,
 jadi tidak ada mapping bawaan — petakan sendiri: klik **Remap** di
-**Lane 1–5** atau **Strum Up/Down**, lalu tekan tombol/axis stick-nya
+**Lane 1–5**, **Strum Up/Down**, atau **⭐ Star Power**, lalu tekan tombol/axis stick-nya
 (tombol `pressed`/`value > 0.5`, axis `|val| > 0.65` + arah).
 Nama gamepad (`gamepad.id`) tampil, ada dropdown pilih device kalau lebih
 dari satu, indikator live tombol yang sedang ditekan, preset stik biasa

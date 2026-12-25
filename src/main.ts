@@ -37,6 +37,8 @@ interface Note {
   time: number;
   lane: number;
   hold: number; // detik, 0 = tap biasa
+  star?: boolean; // note frasa Star Power (biru berbintang)
+  solo?: boolean; // note di bagian SOLO lagu
   hit: boolean;
   missed: boolean;
   holding: boolean;
@@ -159,8 +161,10 @@ ui.innerHTML = `
     <div id="progressWrap"><div id="progress"></div></div>
     <div id="song"></div>
     <div id="healthWrap"><div id="health"></div></div>
+    <div id="starWrap"><div id="starFill"></div><span id="starLabel">⭐ STAR POWER</span></div>
     <div id="score"><div class="num">0</div><div class="combo"></div></div>
     <div id="judge"></div>
+    <div id="banner"></div>
     <div id="comboBurst"></div>
   </div>
   <div class="panel enter" id="menu">
@@ -210,7 +214,9 @@ ui.innerHTML = `
     </div>
     <p class="note" id="padStatus">🎸 Stick belum terdeteksi — colok stick/gitar USB lalu tekan tombol apa saja.</p>
     <p class="note">Keyboard <b>A S D F G</b> (atau 1–5), klik/sentuh lane, atau stick gitar USB.
-    Note panjang ditahan. <b>Esc/P</b> jeda.</p>
+    Note panjang ditahan. <b>Esc/P</b> jeda. Note <b style="color:#57c8ff">biru berbintang ⭐</b>
+    ngisi meter Star Power — kalau sudah setengah, pencet <b>Space</b> atau
+    <b>miringkan stick/gitar</b> buat skor dobel + layar biru berapi!</p>
     <p class="note" id="status"></p>
   </div>
   <div id="ytControls" class="hidden">
@@ -281,6 +287,10 @@ const comboEl = document.querySelector("#score .combo") as HTMLElement;
 const judgeEl = $("judge");
 const comboBurstEl = $("comboBurst");
 const healthEl = $("health");
+const starWrapEl = $("starWrap");
+const starFillEl = $("starFill");
+const starLabelEl = $("starLabel");
+const bannerEl = $("banner");
 const progressEl = $("progress");
 const songEl = $("song");
 const statusEl = $("status");
@@ -299,6 +309,28 @@ let counts = { perfect: 0, great: 0, good: 0, miss: 0 };
 let judgeText = "";
 let judgeColor = "#fff";
 let judgeAt = 0;
+// Star Power ala Guitar Hero: meter keisi dari note kena (note biru
+// berbintang ngisi jauh lebih banyak). Di >=50 bisa diaktifkan pakai
+// Space / miring stick / tombol stick hasil mapping: skor DOBEL, layar
+// biru berapi, meter terkuras selama aktif.
+let starMeter = 0; // 0..100
+let starActive = false;
+let starReadyShown = false;
+let starActivations = 0;
+// SOLO: bagian terpadat lagu (dihitung dari chart-nya sendiri).
+// ENCORE: 15% terakhir lagu, penonton menggila.
+let soloStart = -1;
+let soloEnd = -1;
+let soloHits = 0;
+let soloTotal = 0;
+let soloState: "none" | "waiting" | "active" | "done" = "none";
+let soloBonus = 0;
+let soloPct = -1;
+let encoreStart = -1;
+let encoreActive = false;
+let lastEncoreConfettiAt = 0;
+let endFailed = false;
+let lastGameT = 0;
 const laneDown = [false, false, false, false, false];
 const laneFlash = [0, 0, 0, 0, 0];
 const laneHitAt = [0, 0, 0, 0, 0];
@@ -316,7 +348,8 @@ interface Particle {
 interface Ring { lane: number; born: number; color: string }
 interface Shockwave { x: number; y: number; born: number; color: string; maxR: number; delay: number }
 interface Flash { x: number; y: number; born: number; color: string; maxR: number }
-interface Flame { x: number; y: number; vx: number; vy: number; born: number; life: number; r: number; seed: number }
+interface Flame { x: number; y: number; vx: number; vy: number; born: number; life: number; r: number; seed: number; star?: boolean }
+interface Firework { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string }
 interface HitGhost { lane: number; born: number; color: string }
 let hitGhosts: HitGhost[] = [];
 let particles: Particle[] = [];
@@ -324,6 +357,8 @@ let rings: Ring[] = [];
 let shockwaves: Shockwave[] = [];
 let flashes: Flash[] = [];
 let flames: Flame[] = [];
+let fireworks: Firework[] = [];
+let lastFireworkAt = 0;
 const lastFlameAt = [0, 0, 0, 0, 0];
 // Getar layar tipis terkendali: amplitudo dibatasi, cepat reda.
 let shakeAt = -1e9;
@@ -346,7 +381,7 @@ let prevComboShown = 0;
 function fireScale(): number {
   return 1 + (Math.min(combo, 60) / 60) * 1.1;
 }
-function spawnFlames(x: number, y: number, count: number, spread: number, speed: number, baseR: number): void {
+function spawnFlames(x: number, y: number, count: number, spread: number, speed: number, baseR: number, star = starActive): void {
   // Api hit = feedback gameplay inti, bukan dekorasi: tetap muncul
   // walau sistem prefers-reduced-motion (itu biang hit terasa polos).
   for (let i = 0; i < count; i++) {
@@ -359,6 +394,7 @@ function spawnFlames(x: number, y: number, count: number, spread: number, speed:
       life: 420 + Math.random() * 380,
       r: baseR * (0.7 + Math.random() * 0.7),
       seed: Math.random() * Math.PI * 2,
+      star,
     });
   }
   if (flames.length > 240) flames = flames.slice(-240);
@@ -444,6 +480,137 @@ function spawnComboBurst(bigMilestone: boolean): void {
     });
   }
   if (particles.length > 460) particles = particles.slice(-460);
+}
+
+// ---------- Star Power / Solo / Encore / Firework ----------
+function showBanner(text: string, kind: "star" | "solo" | "encore" | "bonus"): void {
+  bannerEl.textContent = text;
+  bannerEl.className = kind;
+  void bannerEl.offsetWidth; // restart animasi banner
+  bannerEl.classList.add("show");
+}
+function spawnStarConfetti(count: number, colors: string[]): void {
+  const now = performance.now();
+  const top = getHighwayBounds(0.3);
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: top.left + Math.random() * top.width,
+      y: top.y + Math.random() * H * 0.3,
+      vx: (Math.random() - 0.5) * 110,
+      vy: 20 + Math.random() * 150,
+      born: now, life: 800 + Math.random() * 700,
+      r: 5 + Math.random() * 10,
+      color: colors[Math.floor(Math.random() * colors.length)]!,
+      kind: "star", rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 12,
+    });
+  }
+  if (particles.length > 520) particles = particles.slice(-520);
+}
+function gainStar(amount: number): void {
+  if (starActive) return; // meter tidak ngisi selama Star Power aktif
+  const before = starMeter;
+  starMeter = Math.min(100, starMeter + amount);
+  if (before < 50 && starMeter >= 50 && !starReadyShown) {
+    starReadyShown = true;
+    showBanner("⭐ STAR POWER SIAP! [Space]", "star");
+    spawnStarConfetti(22, ["#57c8ff", "#bfe9ff", "#ffffff"]);
+  }
+  updateHud();
+}
+function activateStarPower(): void {
+  if (phase !== "playing" || starActive) return;
+  if (starMeter < 50) {
+    setJudge(`⭐ STAR POWER ${Math.floor(starMeter)}% — belum siap`, "#57c8ff");
+    return;
+  }
+  starActive = true;
+  starReadyShown = false;
+  starActivations++;
+  guitaristStrumAt = performance.now();
+  showBanner("⭐ STAR POWER! SKOR ×2 ⭐", "star");
+  spawnStarConfetti(46, ["#57c8ff", "#2e9bff", "#bfe9ff", "#ffffff"]);
+  for (let lane = 0; lane < LANES; lane++) {
+    const c = getLaneCenter(lane, 1);
+    spawnFlames(c.x, c.y - 6, 20, 44, 330, 13, true);
+    shockwaves.push({ x: c.x, y: c.y, born: performance.now(), color: "#57c8ff", maxR: 150, delay: lane * 45 });
+  }
+  kickShake(3.4);
+  updateHud();
+}
+// Tandai note frasa Star Power + bagian SOLO + titik ENCORE dari chart
+// lagu ini sendiri. Frasa bintang: 6 note biru tiap ~45 note.
+// Solo: jendela terpadat di tengah lagu. Encore: 15% terakhir.
+function markSpecialNotes(): void {
+  for (const n of notes) { n.star = false; n.solo = false; }
+  if (notes.length >= 30) {
+    for (let start = 12; start < notes.length; start += 45) {
+      for (let i = start; i < Math.min(start + 6, notes.length); i++) notes[i]!.star = true;
+    }
+  }
+  soloStart = -1; soloEnd = -1; soloTotal = 0;
+  if (soloState !== "active" && soloState !== "done") soloState = "none";
+  if (songDuration > 35 && notes.length >= 40) {
+    const winLen = Math.max(8, Math.min(16, songDuration * 0.18));
+    let bestStart = -1;
+    let bestCount = 0;
+    for (const n of notes) {
+      const t0 = noteTime(n);
+      if (t0 < songDuration * 0.2 || t0 > songDuration * 0.72) continue;
+      let count = 0;
+      for (const m of notes) {
+        const tm = noteTime(m);
+        if (tm >= t0 && tm < t0 + winLen) count++;
+        if (tm >= t0 + winLen) break;
+      }
+      if (count > bestCount) { bestCount = count; bestStart = t0; }
+    }
+    if (bestStart >= 0 && bestCount >= 12) {
+      soloStart = bestStart;
+      soloEnd = bestStart + winLen;
+      soloTotal = bestCount;
+      if (soloState === "none") soloState = "waiting";
+      for (const n of notes) {
+        const tm = noteTime(n);
+        if (tm >= soloStart && tm < soloEnd) n.solo = true;
+      }
+    }
+  }
+  encoreStart = songDuration > 30
+    ? songDuration - Math.max(8, Math.min(20, songDuration * 0.15))
+    : -1;
+}
+function spawnFirework(big = false): void {
+  const colors = ["#ffd76a", "#57c8ff", "#ff5e3a", "#37e08b", "#ff8ce8", "#ffffff"];
+  const side = Math.random() < 0.5 ? 0.06 + Math.random() * 0.24 : 0.7 + Math.random() * 0.24;
+  fireworks.push({
+    x: W * side,
+    y: H + 12,
+    vx: (Math.random() - 0.5) * 60,
+    vy: -(H * (1.02 + Math.random() * 0.34)) / (big ? 1.12 : 1),
+    born: performance.now(),
+    life: 680 + Math.random() * 300,
+    color: colors[Math.floor(Math.random() * colors.length)]!,
+  });
+  if (fireworks.length > 14) fireworks = fireworks.slice(-14);
+}
+function explodeFirework(f: Firework, now: number): void {
+  const age = (now - f.born) / 1000;
+  const x = f.x + f.vx * age;
+  const y = f.y + f.vy * age + 190 * age * age;
+  for (let i = 0; i < 62; i++) {
+    const a = (i / 62) * Math.PI * 2 + Math.random() * 0.12;
+    const sp = 90 + Math.random() * 240;
+    particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      born: now, life: 1050 + Math.random() * 750,
+      r: 2.2 + Math.random() * 3,
+      color: Math.random() < 0.25 ? "#ffffff" : f.color,
+      kind: Math.random() < 0.3 ? "star" : "spark",
+      rot: a, vr: (Math.random() - 0.5) * 10,
+    });
+  }
+  flashes.push({ x, y, born: now, color: f.color, maxR: 130 });
+  if (particles.length > 620) particles = particles.slice(-620);
 }
 function enterScreen(el: HTMLElement): void {
   el.classList.remove("enter");
@@ -1232,14 +1399,19 @@ function rebuildFutureNotes(): void {
   const kept = notes.filter((n) => noteTime(n) <= threshold);
   const fresh = buildAudioNotes().filter((n) => noteTime(n) > threshold);
   notes = [...kept, ...fresh].sort((a, b) => a.time - b.time);
+  markSpecialNotes();
   refreshSongLabel();
 }
 
+function setSongLabel(text: string): void {
+  songEl.textContent = text;
+  songEl.title = text; // strip vertikal kiri bisa kepotong, hover = teks penuh
+}
 function refreshSongLabel(): void {
   const src = importedChart
-    ? `chart ${importedChart.name} (${pickVariant(importedChart).key})`
-    : `riff nempel beat ${songBeat ? Math.round(songBeat.bpm) + " BPM" : ""} ${DENSITY[density].label}`;
-  songEl.textContent = `${songTitle} · ${DIFF[difficulty].label} · ${notes.length} note · ${src} · offset ${syncOffsetMs}ms`;
+    ? `chart ${pickVariant(importedChart).key}`
+    : `${songBeat ? Math.round(songBeat.bpm) + " BPM · " : ""}${DENSITY[density].label}`;
+  setSongLabel(`${songTitle} · ${src} · offset ${syncOffsetMs}ms`);
 }
 
 function setSyncOffsetMs(ms: number, announce = false): void {
@@ -1248,6 +1420,11 @@ function setSyncOffsetMs(ms: number, announce = false): void {
   ($("offsetSlider") as HTMLInputElement).value = String(syncOffsetMs);
   $("offsetValue").textContent = `${syncOffsetMs > 0 ? "+" : ""}${syncOffsetMs} ms`;
   rebuildFutureNotes();
+  if (phase === "playing" && lastSource === "demo") {
+    setSongLabel(`🎸 Rock n Roll Demo · ${DEMO_BPM} BPM · offset ${syncOffsetMs}ms`);
+  } else if (phase === "playing") {
+    refreshSongLabel();
+  }
   if (announce) setJudge(`OFFSET ${syncOffsetMs > 0 ? "+" : ""}${syncOffsetMs} ms`, "#ffd76a");
 }
 
@@ -1255,6 +1432,9 @@ function setSyncOffsetMs(ms: number, announce = false): void {
 function resetState(): void {
   score = 0; combo = 0; maxCombo = 0; health = 70;
   counts = { perfect: 0, great: 0, good: 0, miss: 0 };
+  starMeter = 0; starActive = false; starReadyShown = false; starActivations = 0;
+  soloHits = 0; soloBonus = 0; soloPct = -1; soloState = "none";
+  encoreActive = false; endFailed = false; fireworks = [];
   judgeText = "";
   for (const n of notes) { n.hit = false; n.missed = false; n.holding = false; n.holdDone = false; }
   updateHud();
@@ -1289,8 +1469,12 @@ function startGame(source: "demo" | "file" | "youtube", fromOffset = 0): void {
     startAt = ac.currentTime + 0.06 - fromOffset;
     bufferSource.start(ac.currentTime + 0.06, fromOffset);
   }
+  markSpecialNotes();
+  lastGameT = songTime();
+  bannerEl.classList.remove("show");
   menuEl.classList.add("hidden");
   overEl.classList.add("hidden");
+  overEl.classList.remove("fireworks");
   hud.style.display = "block";
   enterScreen(hud);
   particles = []; rings = []; flames = []; shockwaves = []; flashes = []; hitGhosts = [];
@@ -1299,7 +1483,7 @@ function startGame(source: "demo" | "file" | "youtube", fromOffset = 0): void {
   comboBurstEl.textContent = "";
   $("ytControls").classList.toggle("hidden", source === "demo");
   if (source === "demo") {
-    songEl.textContent = `${songTitle} · ${DIFF[difficulty].label} · ${notes.length} note`;
+    setSongLabel(`🎸 Rock n Roll Demo · ${DEMO_BPM} BPM · offset ${syncOffsetMs}ms`);
   } else {
     refreshSongLabel();
   }
@@ -1323,7 +1507,15 @@ function resumeGame(): void {
 
 function endGame(failed: boolean): void {
   phase = "over";
+  endFailed = failed;
+  starActive = false;
+  encoreActive = false;
   stopAudio();
+  if (!failed) {
+    // Firework ending: volley pembuka, lanjut meledak di belakang panel.
+    for (let i = 0; i < 5; i++) spawnFirework(true);
+    lastFireworkAt = performance.now();
+  }
   $("ytControls").classList.add("hidden");
   hud.style.display = "none";
   const total = Math.max(1, counts.perfect + counts.great + counts.good + counts.miss);
@@ -1336,7 +1528,10 @@ function endGame(failed: boolean): void {
   $("overStats").innerHTML =
     `Skor <b>${score.toLocaleString("id-ID")}</b> (terbaik ${best.toLocaleString("id-ID")})<br>` +
     `Kombo maks <b>${maxCombo}x</b> · Akurasi <b>${acc.toFixed(1)}%</b><br>` +
-    `Perfect ${counts.perfect} · Great ${counts.great} · Good ${counts.good} · Miss ${counts.miss}`;
+    `Perfect ${counts.perfect} · Great ${counts.great} · Good ${counts.good} · Miss ${counts.miss}` +
+    (soloPct >= 0 ? `<br>🎸 Solo <b>${soloPct}%</b>${soloBonus ? ` · bonus <b>+${soloBonus.toLocaleString("id-ID")}</b>` : ""}` : "") +
+    (starActivations ? `<br>⭐ Star Power dipakai <b>${starActivations}x</b>` : "");
+  overEl.classList.toggle("fireworks", !failed);
   overEl.classList.remove("hidden");
   enterScreen(overEl);
 }
@@ -1731,11 +1926,12 @@ function clearImportedChart(): void {
 type PadInput =
   | { type: "button"; index: number }
   | { type: "axis"; index: number; dir: 1 | -1 };
-type PadSlot = number | "strumUp" | "strumDown"; // number = lane 0..4
+type PadSlot = number | "strumUp" | "strumDown" | "starPower"; // number = lane 0..4
 interface PadMapping {
   lanes: Array<PadInput | null>;
   strumUp: PadInput | null;
   strumDown: PadInput | null;
+  starPower: PadInput | null;
   requireStrum: boolean;
 }
 const LANE_NAMES = ["HIJAU", "MERAH", "KUNING", "BIRU", "ORANYE"];
@@ -1745,6 +1941,7 @@ const emptyPadMapping = (): PadMapping => ({
   lanes: [null, null, null, null, null],
   strumUp: null,
   strumDown: null,
+  starPower: null,
   requireStrum: false,
 });
 // Preset stik biasa (standard mapping): L2 L1 R1 R2 A/X, strum D-pad.
@@ -1752,6 +1949,7 @@ const presetPadMapping = (): PadMapping => ({
   lanes: [6, 4, 5, 7, 0].map((index) => ({ type: "button" as const, index })),
   strumUp: { type: "button", index: 12 },
   strumDown: { type: "button", index: 13 },
+  starPower: { type: "button", index: 8 }, // Select/Back stik biasa
   requireStrum: false,
 });
 let padMapping: PadMapping = emptyPadMapping();
@@ -1767,6 +1965,11 @@ let remapPrevAxes: number[] = [];
 let padPrevLanes: boolean[] = [false, false, false, false, false];
 let padPrevStrumUp = false;
 let padPrevStrumDown = false;
+let padPrevStar = false;
+let padPrevStarButtons: boolean[] = [];
+let padAxisBaseline: number[] = [];
+let padPrevTilt = false;
+let lastTiltAt = 0;
 const laneKeyDown = [false, false, false, false, false];
 
 function padInputLabel(input: PadInput | null): string {
@@ -1789,9 +1992,9 @@ function setSlotInput(map: PadMapping, slot: PadSlot, input: PadInput | null): v
 }
 function slotLabel(slot: PadSlot): string {
   if (typeof slot === "number") return `Lane ${slot + 1} ${LANE_NAMES[slot]} (${LANE_KEYS[slot]})`;
-  return slot === "strumUp" ? "Strum Up" : "Strum Down";
+  return slot === "strumUp" ? "Strum Up" : slot === "strumDown" ? "Strum Down" : "⭐ Star Power (miring/tombol)";
 }
-const PAD_SLOTS: PadSlot[] = [0, 1, 2, 3, 4, "strumUp", "strumDown"];
+const PAD_SLOTS: PadSlot[] = [0, 1, 2, 3, 4, "strumUp", "strumDown", "starPower"];
 
 function normalizePadMapping(raw: unknown): PadMapping | null {
   if (!raw || typeof raw !== "object") return null;
@@ -1802,6 +2005,7 @@ function normalizePadMapping(raw: unknown): PadMapping | null {
   // Migrasi v1: satu slot `strum` -> Strum Down.
   map.strumUp = (r.strumUp as PadInput | null) ?? null;
   map.strumDown = (r.strumDown as PadInput | null) ?? (r.strum as PadInput | null) ?? null;
+  map.starPower = (r.starPower as PadInput | null) ?? null;
   map.requireStrum = !!r.requireStrum;
   return map;
 }
@@ -1825,6 +2029,10 @@ function loadPadMappingFor(padId: string): void {
   padPrevLanes = [false, false, false, false, false];
   padPrevStrumUp = false;
   padPrevStrumDown = false;
+  padPrevStar = false;
+  padPrevStarButtons = [];
+  padAxisBaseline = [];
+  padPrevTilt = false;
 }
 function savePadMapping(): void {
   const maps = readPadMaps();
@@ -1835,7 +2043,7 @@ function padMappingSummary(): string {
   const lanes = padMapping.lanes.map(padInputLabel).join(" · ");
   const mapped = padMapping.lanes.some(Boolean);
   if (!mapped) return "Belum ada mapping — buka MAPPING STICK buat memetakan tombolnya.";
-  return `Lane: ${lanes} · Strum ↑ ${padInputLabel(padMapping.strumUp)} / ↓ ${padInputLabel(padMapping.strumDown)}` +
+  return `Lane: ${lanes} · Strum ↑ ${padInputLabel(padMapping.strumUp)} / ↓ ${padInputLabel(padMapping.strumDown)} · ⭐ ${padInputLabel(padMapping.starPower)}` +
     (padMapping.requireStrum ? " (wajib strum)" : "");
 }
 function connectedGamepads(): Gamepad[] {
@@ -1909,7 +2117,7 @@ function renderRemap(): void {
   $("remapRows").innerHTML = PAD_SLOTS.map((slot) => {
     const input = slotInput(remapDraft, slot);
     const listening = remapListening === slot;
-    const color = typeof slot === "number" ? LANE_COLORS[slot]! : "#ffd76a";
+    const color = typeof slot === "number" ? LANE_COLORS[slot]! : slot === "starPower" ? "#57c8ff" : "#ffd76a";
     const key = typeof slot === "number" ? slot : slot;
     return `<div class="mapRow${listening ? " listening" : ""}" data-slot="${key}">
       <span class="mapLight" data-light="${key}" style="--c:${color}"></span>
@@ -2005,7 +2213,8 @@ function pollRemap(pad: Gamepad): void {
 
 // ---------- Penilaian ----------
 function multiplier(): number {
-  return combo >= 30 ? 4 : combo >= 20 ? 3 : combo >= 10 ? 2 : 1;
+  const base = combo >= 30 ? 4 : combo >= 20 ? 3 : combo >= 10 ? 2 : 1;
+  return starActive ? base * 2 : base; // Star Power = skor dobel
 }
 
 function showJudge(): void {
@@ -2027,7 +2236,14 @@ function setJudge(text: string, color: string): void {
 
 function updateHud(): void {
   scoreNum.textContent = score.toLocaleString("id-ID");
-  comboEl.textContent = combo > 1 ? `${combo} KOMBO ×${multiplier()}${combo >= 30 ? " 🔥" : ""}` : "";
+  comboEl.textContent = combo > 1
+    ? `${combo} KOMBO ×${multiplier()}${starActive ? " ⭐" : combo >= 30 ? " 🔥" : ""}` : "";
+  starFillEl.style.width = `${Math.max(0, Math.min(100, starMeter))}%`;
+  starWrapEl.classList.toggle("ready", !starActive && starMeter >= 50);
+  starWrapEl.classList.toggle("active", starActive);
+  starLabelEl.textContent = starActive
+    ? "⭐ STAR POWER ×2!"
+    : starMeter >= 50 ? "⭐ SIAP! [Space / miringkan stick]" : "⭐ STAR POWER";
   comboEl.classList.toggle("hot", combo >= 20 && combo < 40);
   comboEl.classList.toggle("blaze", combo >= 40);
   if (combo > prevComboShown && combo > 1) {
@@ -2048,7 +2264,7 @@ function updateHud(): void {
 function missPenalty(): void {
   guitaristMissAt = performance.now();
   combo = 0;
-  health = Math.max(0, health - 1.5);
+  health = Math.max(0, health - (starActive ? 0.7 : 1.5));
   // Tanpa suara "tuk" miss juga — pencetan senyap, cuma lagu yang bunyi.
   updateHud();
 }
@@ -2076,14 +2292,17 @@ function attemptLaneHit(lane: number): boolean {
   else if (bestDiff <= win * 0.65) { label = "GREAT"; pts = 200; color = "#37e08b"; counts.great++; }
   else { label = "GOOD"; pts = 100; color = "#3aa0ff"; counts.good++; }
   score += pts * multiplier();
-  health = Math.min(100, health + 1.2);
+  health = Math.min(100, health + (starActive ? 2 : 1.2));
+  // Meter Star Power: note bintang biru ngisi jauh lebih banyak.
+  gainStar((label === "PERFECT!" ? 1.4 : label === "GREAT" ? 1 : 0.7) + (best.star ? 4.5 : 0));
+  if (best.solo && soloState === "active") soloHits++;
   guitaristStrumAt = performance.now();
   // Kelipatan kombo: teks besar meledak + ledakan ekstra. 25/50/75… mega.
   const milestone = combo >= 10 && combo % 10 === 0;
   const mega = combo >= 25 && combo % 25 === 0;
   spawnHitFx(lane, label === "PERFECT!" || milestone, milestone || mega);
   if (milestone || mega) spawnComboBurst(mega);
-  setJudge(`${label} +${pts * multiplier()}`, color);
+  setJudge(`${best.star ? "⭐ " : ""}${label} +${pts * multiplier()}`, best.star ? "#57c8ff" : color);
   updateHud();
   return true;
 }
@@ -2117,6 +2336,51 @@ function releaseLane(lane: number): void {
 function updateGameplay(): void {
   if (phase !== "playing") return;
   const t = songTime();
+  const dt = Math.max(0, Math.min(0.1, t - lastGameT));
+  lastGameT = t;
+  // Star Power terkuras selama aktif (~15 dtk dari meter penuh).
+  if (starActive) {
+    starMeter = Math.max(0, starMeter - dt * 6.5);
+    if (starMeter <= 0) {
+      starActive = false;
+      setJudge("⭐ STAR POWER HABIS", "#57c8ff");
+    }
+    updateHud();
+  }
+  // SOLO mulai/selesai + bonus persen kena.
+  if (soloState === "waiting" && soloStart >= 0 && t >= soloStart) {
+    soloState = "active";
+    soloHits = 0;
+    showBanner("🎸 SOLO! 🎸", "solo");
+    spawnStarConfetti(30, ["#ffd76a", "#ffb340", "#ffffff"]);
+    kickShake(2.6);
+  } else if (soloState === "active" && t >= soloEnd) {
+    soloState = "done";
+    soloPct = soloTotal ? Math.round((soloHits / soloTotal) * 100) : 0;
+    soloBonus = soloPct >= 95 ? 5000 : soloPct >= 85 ? 3000 : soloPct >= 70 ? 1500 : soloPct >= 50 ? 500 : 0;
+    if (soloBonus) score += soloBonus;
+    showBanner(
+      soloPct >= 95 ? `🔥 SOLO SEMPURNA ${soloPct}% +${soloBonus.toLocaleString("id-ID")}`
+        : `🎸 SOLO ${soloPct}%${soloBonus ? ` +${soloBonus.toLocaleString("id-ID")}` : ""}`,
+      "bonus",
+    );
+    spawnStarConfetti(soloPct >= 85 ? 44 : 22, ["#ffd76a", "#ffffff", "#ffb340"]);
+    updateHud();
+  }
+  // ENCORE: penonton menggila di pengujung lagu.
+  if (!encoreActive && encoreStart >= 0 && t >= encoreStart && t < songDuration) {
+    encoreActive = true;
+    lastEncoreConfettiAt = performance.now();
+    showBanner("🔥 ENCORE! 🔥", "encore");
+    spawnStarConfetti(52, ["#ff5e3a", "#ffd76a", "#57c8ff", "#ffffff"]);
+    kickShake(3);
+  }
+  if (encoreActive && performance.now() - lastEncoreConfettiAt > 2600) {
+    lastEncoreConfettiAt = performance.now();
+    spawnStarConfetti(26, ["#ff5e3a", "#ffd76a", "#ffffff"]);
+    health = Math.min(100, health + 1.5); // sorakan penonton ngasih tenaga
+    updateHud();
+  }
   const win = DIFF[difficulty].window;
   for (const n of notes) {
     if (!n.hit && !n.missed && t - noteTime(n) > win) {
@@ -2124,7 +2388,7 @@ function updateGameplay(): void {
       counts.miss++;
       guitaristMissAt = performance.now();
       combo = 0;
-      health -= 4;
+      health -= starActive ? 2 : 4; // Star Power nahan penonton bubar
       setJudge("MISS", "#ff4757");
       updateHud();
       if (health <= 0) { endGame(true); return; }
@@ -2136,6 +2400,7 @@ function updateGameplay(): void {
           n.holding = false;
           n.holdDone = true;
           health = Math.min(100, health + 2);
+          gainStar(3);
           guitaristStrumAt = performance.now();
           spawnHitFx(n.lane, true, true);
           setJudge("TAHANAN MANTAP!", "#ffd76a");
@@ -2554,9 +2819,20 @@ function draw(now: number): void {
   }
   // Backdrop panggung: gradasi vertikal + horizon glow di ujung highway.
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#241743");
-  bg.addColorStop(0.45, "#151126");
-  bg.addColorStop(1, "#07070c");
+  if (starActive) {
+    // Layar biru Star Power: seluruh panggung kebiruan berdenyut beat.
+    bg.addColorStop(0, "#0d2a52");
+    bg.addColorStop(0.45, "#0a1a38");
+    bg.addColorStop(1, "#04070f");
+  } else if (encoreActive) {
+    bg.addColorStop(0, "#3a1a2e");
+    bg.addColorStop(0.45, "#211126");
+    bg.addColorStop(1, "#0a070c");
+  } else {
+    bg.addColorStop(0, "#241743");
+    bg.addColorStop(0.45, "#151126");
+    bg.addColorStop(1, "#07070c");
+  }
   ctx.fillStyle = bg;
   ctx.fillRect(-14, -14, W + 28, H + 28);
   const stageLight = (x: number, y: number, r: number, rgb: string, a: number): void => {
@@ -2567,10 +2843,17 @@ function draw(now: number): void {
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   };
   const R = Math.max(W, H) * 0.62;
-  stageLight(W * 0.08, -H * 0.12, R, "124,72,220", 0.12 + 0.08 * beatPulse);
-  stageLight(W * 0.92, -H * 0.12, R, "255,140,46", 0.10 + 0.08 * beatPulse);
-  stageLight(W / 2 + camX, H * 0.10, R * 0.55, "255,183,80", 0.10 + 0.08 * beatPulse);
-  stageLight(W / 2, H * 1.08, R * 0.75, "255,94,58", 0.05 + 0.04 * beatPulse);
+  if (starActive) {
+    stageLight(W * 0.08, -H * 0.12, R, "46,155,255", 0.22 + 0.14 * beatPulse);
+    stageLight(W * 0.92, -H * 0.12, R, "87,200,255", 0.20 + 0.14 * beatPulse);
+    stageLight(W / 2 + camX, H * 0.10, R * 0.55, "140,220,255", 0.18 + 0.12 * beatPulse);
+    stageLight(W / 2, H * 1.08, R * 0.75, "46,155,255", 0.12 + 0.08 * beatPulse);
+  } else {
+    stageLight(W * 0.08, -H * 0.12, R, "124,72,220", 0.12 + 0.08 * beatPulse);
+    stageLight(W * 0.92, -H * 0.12, R, "255,140,46", 0.10 + 0.08 * beatPulse);
+    stageLight(W / 2 + camX, H * 0.10, R * 0.55, "255,183,80", 0.10 + 0.08 * beatPulse);
+    stageLight(W / 2, H * 1.08, R * 0.75, "255,94,58", 0.05 + 0.04 * beatPulse);
+  }
 
   const top = getHighwayBounds(0);
   const bot = getHighwayBounds(1.04);
@@ -2608,7 +2891,9 @@ function draw(now: number): void {
   ctx.strokeStyle = "rgba(255,255,255,0.12)";
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0, 30); ctx.lineTo(W, 30); ctx.stroke();
-  const trussCols = ["124,72,220", "255,140,46", "255,210,90", "58,160,255", "255,71,87"];
+  const trussCols = starActive
+    ? ["46,155,255", "87,200,255", "191,233,255", "46,155,255", "87,200,255"]
+    : ["124,72,220", "255,140,46", "255,210,90", "58,160,255", "255,71,87"];
   for (let i = 0; i < 9; i++) {
     const x = (W / 10) * (i + 0.5) + camX * 0.4;
     const rgb = trussCols[i % trussCols.length]!;
@@ -2622,9 +2907,9 @@ function draw(now: number): void {
   if (!reducedMotion) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    const cones: Array<[number, string, number]> = [
-      [W * 0.16, "124,72,220", 0], [W * 0.84, "255,140,46", 2.1], [W * 0.5, "255,210,90", 4.2],
-    ];
+    const cones: Array<[number, string, number]> = starActive
+      ? [[W * 0.16, "46,155,255", 0], [W * 0.84, "87,200,255", 2.1], [W * 0.5, "140,220,255", 4.2]]
+      : [[W * 0.16, "124,72,220", 0], [W * 0.84, "255,140,46", 2.1], [W * 0.5, "255,210,90", 4.2]];
     for (const [sx, rgb, seed] of cones) {
       const tx = W / 2 + camX + Math.sin(now / 3400 + seed) * W * 0.05;
       const ty = H * 0.62;
@@ -2667,10 +2952,10 @@ function draw(now: number): void {
   const crowdN = Math.max(10, Math.floor(W / 54));
   for (let i = 0; i < crowdN; i++) {
     const x = (W / crowdN) * (i + 0.5) + Math.sin(i * 12.9898) * 9;
-    const bob = reducedMotion ? 0 : Math.sin(now / 620 + i * 1.37) * (phase === "playing" ? 3.2 : 1.4);
+    const bob = reducedMotion ? 0 : Math.sin(now / (encoreActive ? 380 : 620) + i * 1.37) * (phase === "playing" ? (encoreActive ? 5 : 3.2) : 1.4);
     const headR = 13 + (Math.sin(i * 78.233) * 0.5 + 0.5) * 6;
     const headY = H - 26 + bob + (i % 2) * 9;
-    if (combo >= 25 && phase === "playing" && i % 3 === 0 && !reducedMotion) {
+    if (phase === "playing" && !reducedMotion && (encoreActive ? i % 2 === 0 : (combo >= 25 || starActive) && i % 3 === 0)) {
       ctx.strokeStyle = "#0a0912";
       ctx.lineWidth = 7;
       ctx.lineCap = "round";
@@ -2696,7 +2981,7 @@ function draw(now: number): void {
   // Glow luar papan (bayangan amber lembut di sekeliling tepi)
   ctx.save();
   highwayPath();
-  ctx.shadowColor = `rgba(255,166,66,${0.28 + railGlow * 0.4})`;
+  ctx.shadowColor = starActive ? `rgba(87,200,255,${0.55 + 0.3 * beatPulse})` : `rgba(255,166,66,${0.28 + railGlow * 0.4})`;
   ctx.shadowBlur = (26 + railGlow * 22) * Math.min(DPR, 2); // glow diskalakan resolusi render, tetap halus di HD
   ctx.fillStyle = "#0b0c10";
   ctx.fill();
@@ -2734,7 +3019,7 @@ function draw(now: number): void {
     const x0 = side < 0 ? top.left : top.right;
     const x1 = side < 0 ? bot.left : bot.right;
     ctx.beginPath(); ctx.moveTo(x0, top.y); ctx.lineTo(x1, bot.y);
-    ctx.strokeStyle = `rgba(255,166,66,${0.16 + railGlow * 0.3})`;
+    ctx.strokeStyle = starActive ? `rgba(87,200,255,${0.5 + 0.3 * beatPulse})` : `rgba(255,166,66,${0.16 + railGlow * 0.3})`;
     ctx.lineWidth = 7 + railGlow * 5;
     ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x0, top.y); ctx.lineTo(x1, bot.y);
@@ -2879,6 +3164,7 @@ function draw(now: number): void {
     const ry = rx * 0.44;
     const fade = n.holding ? 1 : p > 1 ? Math.max(0, 1 - (p - 1) / 0.07) : 1; // ekor hold tetap menyala walau kepala note sudah lewat receptor
     if (fade <= 0) continue;
+    const noteColor = starActive ? "#45c8ff" : n.star ? "#2e9bff" : LANE_COLORS[n.lane]!;
     ctx.globalAlpha = fade * (n.missed ? 0.35 : 1);
     if (n.hold > 0 && !n.holdDone && !n.missed) {
       const pEnd = 1 - (noteTime(n) + n.hold - t) / approach;
@@ -2891,12 +3177,19 @@ function draw(now: number): void {
         const s = getLaneCenter(n.lane, 1);
         const fs = fireScale();
         const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 85 + n.lane * 1.7);
-        const layers: Array<[number, string, string]> = [
-          [0.82 + 0.12 * pulse, "rgba(255,62,18,0.55)", "rgba(255,62,18,0.08)"],
-          [0.58 + 0.07 * pulse, "rgba(255,122,24,0.78)", "rgba(255,80,20,0.16)"],
-          [0.34, "rgba(255,196,48,0.9)", "rgba(255,140,30,0.32)"],
-          [0.15, "rgba(255,246,200,0.8)", "rgba(255,210,90,0.35)"],
-        ];
+        const layers: Array<[number, string, string]> = starActive
+          ? [
+            [0.82 + 0.12 * pulse, "rgba(24,110,255,0.55)", "rgba(24,110,255,0.08)"],
+            [0.58 + 0.07 * pulse, "rgba(46,155,255,0.8)", "rgba(46,155,255,0.16)"],
+            [0.34, "rgba(87,200,255,0.92)", "rgba(87,200,255,0.32)"],
+            [0.15, "rgba(230,248,255,0.85)", "rgba(191,233,255,0.35)"],
+          ]
+          : [
+            [0.82 + 0.12 * pulse, "rgba(255,62,18,0.55)", "rgba(255,62,18,0.08)"],
+            [0.58 + 0.07 * pulse, "rgba(255,122,24,0.78)", "rgba(255,80,20,0.16)"],
+            [0.34, "rgba(255,196,48,0.9)", "rgba(255,140,30,0.32)"],
+            [0.15, "rgba(255,246,200,0.8)", "rgba(255,210,90,0.35)"],
+          ];
         ctx.lineCap = "round";
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
@@ -2923,7 +3216,7 @@ function draw(now: number): void {
         ctx.beginPath();
         ctx.moveTo(c.x, c.y);
         ctx.lineTo(e.x, e.y);
-        ctx.strokeStyle = LANE_COLORS[n.lane] + "80";
+        ctx.strokeStyle = noteColor + "80";
         ctx.lineWidth = rx * 0.72;
         ctx.lineCap = "butt";
         ctx.stroke();
@@ -2952,7 +3245,7 @@ function draw(now: number): void {
     ctx.lineTo(c.x + rx, c.y);
     ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI, false);
     ctx.closePath();
-    ctx.fillStyle = n.missed ? "#2c2c34" : shade(LANE_COLORS[n.lane]!, 0.42);
+    ctx.fillStyle = n.missed ? "#2c2c34" : shade(noteColor, 0.42);
     ctx.fill();
     // Muka atas
     const face = ctx.createRadialGradient(c.x - rx * 0.3, c.y - ry * 0.5, rx * 0.1, c.x, c.y, rx * 1.15);
@@ -2960,9 +3253,9 @@ function draw(now: number): void {
       face.addColorStop(0, "#6a6a76");
       face.addColorStop(1, "#44444e");
     } else {
-      face.addColorStop(0, shade(LANE_COLORS[n.lane]!, 1.45));
-      face.addColorStop(0.55, LANE_COLORS[n.lane]!);
-      face.addColorStop(1, shade(LANE_COLORS[n.lane]!, 0.72));
+      face.addColorStop(0, shade(noteColor, 1.45));
+      face.addColorStop(0.55, noteColor);
+      face.addColorStop(1, shade(noteColor, 0.72));
     }
     ctx.beginPath();
     ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
@@ -2971,10 +3264,34 @@ function draw(now: number): void {
     ctx.strokeStyle = "rgba(255,255,255,0.85)";
     ctx.lineWidth = Math.max(1.2, rx * 0.055);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, rx * 0.42, ry * 0.42, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.fill();
+    if (n.solo && !n.missed) {
+      // Cincin emas: ini note bagian SOLO.
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, rx * 1.14, ry * 1.14, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255,215,106,0.9)";
+      ctx.lineWidth = Math.max(1.6, rx * 0.09);
+      ctx.stroke();
+    }
+    if (n.star && !n.missed) {
+      // Bintang putih di tengah note frasa Star Power.
+      ctx.beginPath();
+      const sr = rx * 0.52;
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rad = i % 2 === 0 ? sr : sr * 0.45;
+        const px = c.x + Math.cos(ang) * rad;
+        const py = c.y + Math.sin(ang) * rad * 0.62;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255,255,255,0.96)";
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, rx * 0.42, ry * 0.42, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
   }
   ctx.restore();
@@ -2991,6 +3308,7 @@ function draw(now: number): void {
       const hitAge = now - laneHitAt[lane]!;
       const intensity = activeHold ? 1
         : hitAge < 560 ? (1 - hitAge / 560) * 0.95
+        : starActive ? 0.46
         : combo >= 30 ? 0.34 : 0;
       if (intensity <= 0) continue;
       const c = getLaneCenter(lane, 1);
@@ -3003,11 +3321,17 @@ function draw(now: number): void {
         const w = rx * wMul * (0.8 + 0.3 * intensity);
         const bx = c.x + off * rx;
         const by = c.y + rx * 0.18;
-        const layers: Array<[number, string]> = [
-          [1, "rgba(255,62,18,0.34)"],
-          [0.68, "rgba(255,122,24,0.42)"],
-          [0.4, "rgba(255,205,64,0.55)"],
-        ];
+        const layers: Array<[number, string]> = starActive
+          ? [
+            [1, "rgba(24,110,255,0.4)"],
+            [0.68, "rgba(46,155,255,0.5)"],
+            [0.4, "rgba(170,230,255,0.62)"],
+          ]
+          : [
+            [1, "rgba(255,62,18,0.34)"],
+            [0.68, "rgba(255,122,24,0.42)"],
+            [0.4, "rgba(255,205,64,0.55)"],
+          ];
         for (const [sMul, color] of layers) {
           const ww = w * sMul;
           const hh = h * (0.55 + 0.45 * sMul);
@@ -3216,9 +3540,11 @@ function draw(now: number): void {
       const y = f.y + f.vy * age * (1 - 0.35 * k);
       const r = f.r * (1 - k * 0.75);
       if (r <= 0.4) continue;
-      const layers: Array<[number, string]> = k < 0.35
-        ? [[1, "rgba(255,110,24,"], [0.62, "rgba(255,190,52,"], [0.34, "rgba(255,246,200,"]]
-        : [[1, "rgba(255,62,18,"], [0.6, "rgba(255,122,24,"], [0.32, "rgba(255,205,64,"]];
+      const layers: Array<[number, string]> = f.star
+        ? [[1, "rgba(24,110,255,"], [0.62, "rgba(87,200,255,"], [0.34, "rgba(230,248,255,"]]
+        : k < 0.35
+          ? [[1, "rgba(255,110,24,"], [0.62, "rgba(255,190,52,"], [0.34, "rgba(255,246,200,"]]
+          : [[1, "rgba(255,62,18,"], [0.6, "rgba(255,122,24,"], [0.32, "rgba(255,205,64,"]];
       for (const [sMul, rgb] of layers) {
         ctx.beginPath();
         ctx.ellipse(x, y, r * sMul, r * sMul * 1.65, 0, 0, Math.PI * 2);
@@ -3228,7 +3554,62 @@ function draw(now: number): void {
     }
     ctx.restore();
   }
+  // Firework ending: roket naik lalu meledak, terus berlanjut selama
+  // layar hasil tampil (panel hasil dibuat tembus pandang).
+  if (phase === "over" && !endFailed && now - lastFireworkAt > 420) {
+    lastFireworkAt = now;
+    spawnFirework();
+  }
+  if (fireworks.length) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const alive: Firework[] = [];
+    for (const f of fireworks) {
+      const ageMs = now - f.born;
+      if (ageMs >= f.life) {
+        explodeFirework(f, now);
+        continue;
+      }
+      alive.push(f);
+      const age = ageMs / 1000;
+      const x = f.x + f.vx * age;
+      const y = f.y + f.vy * age + 190 * age * age;
+      // Ekor roket: streak ke bawah + kepala menyala.
+      const tail = ctx.createLinearGradient(x, y, x - f.vx * 0.09, y + 64);
+      tail.addColorStop(0, f.color);
+      tail.addColorStop(1, "rgba(255,190,90,0)");
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - f.vx * 0.09, y + 64);
+      ctx.strokeStyle = tail;
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      if (!reducedMotion && Math.random() < 0.55) {
+        particles.push({
+          x, y: y + 8, vx: (Math.random() - 0.5) * 36, vy: 40 + Math.random() * 60,
+          born: now, life: 380 + Math.random() * 260,
+          r: 1.6 + Math.random() * 1.8, color: "#ffcf7a",
+          kind: "spark", rot: 0, vr: 0,
+        });
+      }
+    }
+    fireworks = alive;
+    ctx.restore();
+  }
   ctx.restore(); // tutup getar layar
+  // Vignette biru berdenyut di tepi layar selama Star Power aktif.
+  if (starActive && phase === "playing") {
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.72);
+    vg.addColorStop(0, "rgba(46,155,255,0)");
+    vg.addColorStop(1, `rgba(24,110,255,${0.26 + 0.14 * beatPulse})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
   if (judgeText && phase !== "paused") {
     const age = now - judgeAt;
     judgeEl.style.opacity = age > 980 ? "0" : String((judgeText === "MISS" ? 0.55 : 1) * (1 - Math.max(0, age - 680) / 300));
@@ -3260,6 +3641,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (typing) return;
   if (phase === "playing") {
+    if (e.code === "Space") { e.preventDefault(); activateStarPower(); return; }
     if (e.code === "BracketLeft") { setSyncOffsetMs(syncOffsetMs - 50, true); return; }
     if (e.code === "BracketRight") { setSyncOffsetMs(syncOffsetMs + 50, true); return; }
   }
@@ -3321,6 +3703,10 @@ function pollGamepad(): void {
       padPrevLanes = [false, false, false, false, false];
       padPrevStrumUp = false;
       padPrevStrumDown = false;
+      padPrevStar = false;
+      padPrevStarButtons = [];
+      padAxisBaseline = [];
+      padPrevTilt = false;
       refreshPadStatus();
     }
     return;
@@ -3353,6 +3739,38 @@ function pollGamepad(): void {
   const strumDown = padInputDownHyst(pad, padMapping.strumDown, padPrevStrumDown);
   if (strumDown && !padPrevStrumDown) strumHit();
   padPrevStrumDown = strumDown;
+  // ⭐ Star Power dari stick, tiga jalan:
+  // 1) tombol/axis hasil mapping slot Star Power,
+  // 2) tombol Select/Start (8/9) kalau slot belum di-map,
+  // 3) MIRINGKAN stick/gitar: axis yang tidak ke-map menyimpang jauh
+  //    dari posisi istirahatnya (baseline saat stick terdeteksi).
+  const starDown = padInputDownHyst(pad, padMapping.starPower, padPrevStar);
+  if (starDown && !padPrevStar) activateStarPower();
+  padPrevStar = starDown;
+  if (!padMapping.starPower) {
+    for (const idx of [8, 9]) {
+      const btn = pad.buttons[idx];
+      const down = !!btn && (btn.pressed || btn.value > 0.5);
+      if (down && !padPrevStarButtons[idx]) activateStarPower();
+      padPrevStarButtons[idx] = down;
+    }
+  }
+  if (!padAxisBaseline.length) padAxisBaseline = [...pad.axes];
+  const mappedAxes = new Set(
+    [...padMapping.lanes, padMapping.strumUp, padMapping.strumDown, padMapping.starPower]
+      .filter((i): i is PadInput => !!i && i.type === "axis")
+      .map((i) => i.index),
+  );
+  let tilted = false;
+  pad.axes.forEach((v, i) => {
+    if (mappedAxes.has(i)) return;
+    if (Math.abs(v - (padAxisBaseline[i] ?? 0)) > 0.78) tilted = true;
+  });
+  if (tilted && !padPrevTilt && performance.now() - lastTiltAt > 900) {
+    lastTiltAt = performance.now();
+    activateStarPower();
+  }
+  padPrevTilt = tilted;
 }
 
 
@@ -3648,5 +4066,10 @@ requestAnimationFrame(frame);
   get audioTime() { return actx ? actx.currentTime : -1; },
   get audioState() { return actx ? actx.state : "none"; },
   get fx() { return { particles: particles.length, shockwaves: shockwaves.length, flashes: flashes.length, flames: flames.length, ghosts: hitGhosts.length, judge: judgeText, reducedMotion }; },
+  get star() { return { meter: starMeter, active: starActive, activations: starActivations, multiplier: multiplier() }; },
+  get solo() { return { start: soloStart, end: soloEnd, hits: soloHits, total: soloTotal, state: soloState, pct: soloPct, bonus: soloBonus }; },
+  get encore() { return { start: encoreStart, active: encoreActive }; },
+  get fireworks() { return fireworks.length; },
+  activateStarPower,
   songTime,
 };

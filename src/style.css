@@ -234,3 +234,75 @@ h1{background-size:100% 220%}
 html,body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-kerning:normal;font-feature-settings:"kern" 1,"liga" 1}
 #game{image-rendering:auto}
 h1,.btn,#score .num,#judge,#comboBurst{font-feature-settings:"kern" 1,"liga" 1,"tnum" 1}
+
+/* ===== Star Power / Solo / Encore / Firework ===== */
+/* Meter Star Power di kanan bawah, tepat di bawah receptor F/G,
+   sejajar tepi kanan highway (lebar maks 580px) biar enak dilihat
+   tanpa mengalihkan mata dari tombol. */
+#starWrap{position:absolute;top:auto;left:auto;bottom:14px;z-index:6;
+  right:max(14px,calc(50vw - 300px));width:min(280px,44vw);height:24px;border-radius:999px;
+  background:rgba(10,24,48,.82);border:1px solid rgba(87,200,255,.55);overflow:hidden;
+  box-shadow:0 4px 16px rgba(0,0,0,.6)}
+#starFill{height:100%;width:0;border-radius:999px;
+  background:linear-gradient(90deg,#1858c8,#2e9bff 55%,#8ce0ff);
+  box-shadow:0 0 14px rgba(87,200,255,.8);transition:width .18s ease}
+#starLabel{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;font-weight:900;
+  letter-spacing:.08em;color:#dff3ff;text-shadow:0 1px 6px #000;white-space:nowrap}
+#starWrap.ready{animation:starReadyPulse .8s ease-in-out infinite;border-color:#bfe9ff}
+#starWrap.active{border-color:#fff;box-shadow:0 0 22px rgba(87,200,255,.95),0 2px 12px rgba(0,0,0,.55)}
+#starWrap.active #starFill{background:linear-gradient(90deg,#2e9bff,#8ce0ff,#fff)}
+@keyframes starReadyPulse{
+  0%,100%{box-shadow:0 0 6px rgba(87,200,255,.45)}
+  50%{box-shadow:0 0 24px rgba(87,200,255,1)}
+}
+#banner{position:absolute;left:50%;top:25%;transform:translate(-50%,-50%);z-index:9;
+  font-size:clamp(23px,4.6vw,52px);font-weight:900;letter-spacing:.03em;white-space:nowrap;
+  max-width:96vw;pointer-events:none;opacity:0;text-align:center}
+#banner.star{color:#bfe9ff;text-shadow:0 0 18px rgba(87,200,255,.95),0 0 46px rgba(46,155,255,.8),0 4px 18px rgba(0,0,0,.8)}
+#banner.solo{color:#ffe9a8;text-shadow:0 0 18px rgba(255,183,80,.95),0 0 46px rgba(255,140,46,.75),0 4px 18px rgba(0,0,0,.8)}
+#banner.encore{color:#ffd0b8;text-shadow:0 0 18px rgba(255,94,58,.95),0 0 50px rgba(255,62,18,.8),0 4px 18px rgba(0,0,0,.8)}
+#banner.bonus{color:#fff3c8;text-shadow:0 0 16px rgba(255,215,106,.9),0 4px 18px rgba(0,0,0,.8)}
+#banner.show{animation:bannerSlam 1.9s cubic-bezier(.16,1.2,.3,1) both}
+@keyframes bannerSlam{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(-4deg)}
+  14%{opacity:1;transform:translate(-50%,-50%) scale(1.18) rotate(1deg)}
+  26%{transform:translate(-50%,-50%) scale(.96)}
+  38%{transform:translate(-50%,-51%) scale(1.04)}
+  78%{opacity:1;transform:translate(-50%,-54%) scale(1.02)}
+  100%{opacity:0;transform:translate(-50%,-68%) scale(1.03)}
+}
+@media (prefers-reduced-motion:reduce){
+  #banner.show{animation-duration:1.9s!important;animation-iteration-count:1!important}
+  #starWrap.ready{animation-duration:.8s!important;animation-iteration-count:infinite!important}
+}
+/* Panel hasil tembus pandang biar firework ending kelihatan */
+#over.fireworks{background:radial-gradient(ellipse at 50% 42%,rgba(8,10,28,.06),rgba(5,4,18,.38) 78%)}
+#over.fireworks .big{text-shadow:0 0 22px rgba(255,183,80,.8),0 4px 22px rgba(0,0,0,.9)}
+#over.fireworks .stats{background:rgba(8,8,20,.62);border:1px solid rgba(255,215,106,.35);
+  border-radius:18px;padding:14px 26px;backdrop-filter:blur(3px)}
+
+/* ===== HUD lagu vertikal pinggir kiri ala Guitar Hero 2 =====
+   Judul lagu + BPM + offset jadi strip vertikal di tepi kiri,
+   tidak lagi melintang di atas nutupin highway. */
+#song,body.yt #song{
+  position:absolute;left:10px;right:auto;top:56%;transform:translateY(-50%) rotate(180deg);
+  writing-mode:vertical-rl;text-orientation:mixed;
+  max-width:none;max-height:min(78vh,640px);
+  font-size:11.5px;font-weight:800;letter-spacing:.07em;text-align:center;
+  color:rgba(232,226,255,.82);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(10,8,24,.45);border:1px solid rgba(255,255,255,.14);
+  border-radius:999px;padding:16px 5px;pointer-events:auto;
+  text-shadow:0 1px 8px #000;backdrop-filter:blur(2px);z-index:4;
+}
+@media (max-width:760px){
+  #song,body.yt #song{display:block;left:6px;font-size:11px;max-height:52vh;padding:12px 4px}
+}
+
+#comboBurst{top:37%}
+@media (max-height:600px){
+  #song,body.yt #song{font-size:10px;letter-spacing:.04em;max-height:88vh;top:53%;padding:10px 4px}
+}
+@media (max-height:600px){
+  #starWrap{bottom:8px;height:20px}
+  #starLabel{font-size:11px}
+}
