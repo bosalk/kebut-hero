@@ -135,3 +135,7 @@ YouTube, chart impor), jadi pencetan terasa nempel di garis.
 Easy / Medium / Hard / Expert ala Guitar Hero 2: kecepatan scroll (2,80 / 1,95 / 1,15 / 0,90 detik tempuh note), kerapatan note, dan lebar jendela timing naik bertahap — Hard jauh lebih kencang dari Medium, Expert paling kencang dan rapat
 (serta section chart file yang dipilih). Kepadatan Santai/Normal/Brutal
 terpisah dari level.
+
+<img width="1876" height="999" alt="Screenshot 2026-12-25 154031" src="https://github.com/user-attachments/assets/e34b7da1-7ed5-42d6-bdc8-cbc41580b620" />
+<img width="1919" height="1000" alt="Screenshot 2026-12-25 154104" src="https://github.com/user-attachments/assets/2da9e338-d2aa-4fd3-b95e-63fb39bb231a" />
+
