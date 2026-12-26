@@ -1,4 +1,5 @@
 import "./style.css";
+import { WebGpuFx, FX_GLOW, FX_FLAME, FX_STAR, FX_RING, FX_STREAK, type GpuFxItem } from "./webgpuFx";
 
 // KEBUT HERO — rhythm gitar 5 lane.
 // Lagu: demo sintetis, file lokal (drag-drop), atau URL YouTube yang
@@ -52,6 +53,11 @@ const canvas = document.getElementById("game") as HTMLCanvasElement;
 // dengan halaman, frame lebih mulus dan warna glow lebih bersih.
 const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true })!;
 const ui = document.getElementById("ui") as HTMLDivElement;
+// Layer efek WebGPU (api/partikel/glow HD) di canvas transparan di atas
+// game. Kalau tidak support/gagal, gpuFx.active=false dan semua efek
+// digambar Canvas 2D seperti sebelumnya — gameplay tidak berubah.
+const gpuCanvas = document.getElementById("gpuFx") as HTMLCanvasElement;
+const gpuFx = new WebGpuFx(gpuCanvas);
 
 let W = 0;
 let H = 0;
@@ -79,6 +85,7 @@ function resize(): void {
   canvas.height = Math.round(H * DPR);
   canvas.style.width = `${W}px`;
   canvas.style.height = `${H}px`;
+  gpuFx.resize(W, H, DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   // Anti-aliasing gambar/pattern kualitas tertinggi + teks tajam.
   ctx.imageSmoothingEnabled = true;
@@ -142,6 +149,28 @@ function getBoardPattern(): CanvasPattern | null {
       : `rgba(0,0,0,${0.04 + rnd() * 0.09})`;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   }
+  // Serat horizontal sangat halus + bercak gelap lebar: permukaan
+  // ebony papan gitar, bukan plastik polos. Semua statis.
+  for (let i = 0; i < 900; i++) {
+    const y = rnd() * S;
+    g.strokeStyle = rnd() > 0.5
+      ? `rgba(255,240,220,${0.008 + rnd() * 0.02})`
+      : `rgba(0,0,0,${0.02 + rnd() * 0.05})`;
+    g.lineWidth = 0.6 + rnd() * 1.2;
+    g.beginPath();
+    g.moveTo(-20, y);
+    g.bezierCurveTo(S * 0.33, y + (rnd() - 0.5) * 18, S * 0.66, y + (rnd() - 0.5) * 18, S + 20, y + (rnd() - 0.5) * 10);
+    g.stroke();
+  }
+  for (let i = 0; i < 46; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 90 + rnd() * 320;
+    const blotch = g.createRadialGradient(x, y, 0, x, y, r);
+    const dark = rnd() > 0.42;
+    blotch.addColorStop(0, dark ? "rgba(0,0,0,0.13)" : "rgba(255,226,180,0.045)");
+    blotch.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = blotch;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
   // Kilau satin diagonal statis.
   const sheen = g.createLinearGradient(0, 0, S, S);
   sheen.addColorStop(0.34, "rgba(255,255,255,0)");
@@ -203,7 +232,7 @@ ui.innerHTML = `
         <input type="file" id="chartInput" accept=".json,.chart,.mid,.midi" class="hidden" />
         <button class="btn alt small hidden" id="clearChart" type="button">✕ Hapus chart</button>
       </div>
-      <p class="note" id="chartStatus">Chart riff: onset + pitch-tracking melodi gitar dari audio aslinya — lane naik/turun mengikuti nada riff, bukan cuma ketukan drum. Import file chart kalau punya pola note sendiri.</p>
+      <p class="note" id="chartStatus">Chart riff: onset + pitch-tracking melodi gitar dari audio aslinya — lane naik/turun mengikuti nada riff, nada yang ditahan panjang jadi note panjang, nada pendek tetap bulet. Import file chart kalau punya pola note sendiri.</p>
       <p class="note">Backend lokal (satu perintah <b>npm run dev</b>) mengambil audio pakai
       yt-dlp + ffmpeg ke cache lokal. Note lahir dari ketukan lagunya, bukan acak.
       Saat main: <b>[ ]</b> geser offset ±50 ms. File lagu lokal bisa di-<b>drag-drop</b> ke sini.</p>
@@ -212,6 +241,7 @@ ui.innerHTML = `
       <button class="btn alt" id="calibrateStick" type="button">🎸 MAPPING STICK</button>
       <button class="btn alt" id="calibrateLatency" type="button">⏱ KALIBRASI LATENCY</button>
     </div>
+    <p class="note" id="gpuStatus">⚡ WebGPU FX: mengecek…</p>
     <p class="note" id="padStatus">🎸 Stick belum terdeteksi — colok stick/gitar USB lalu tekan tombol apa saja.</p>
     <p class="note">Keyboard <b>A S D F G</b> (atau 1–5), klik/sentuh lane, atau stick gitar USB.
     Note panjang ditahan. <b>Esc/P</b> jeda. Note <b style="color:#57c8ff">biru berbintang ⭐</b>
@@ -294,6 +324,10 @@ const bannerEl = $("banner");
 const progressEl = $("progress");
 const songEl = $("song");
 const statusEl = $("status");
+void gpuFx.init(new URLSearchParams(location.search).get("gpu") === "off").then(() => {
+  $("gpuStatus").textContent = gpuFx.status;
+  if (!gpuFx.active) gpuCanvas.style.display = "none";
+});
 
 // ---------- State ----------
 let phase: Phase = "menu";
@@ -382,6 +416,8 @@ function fireScale(): number {
   return 1 + (Math.min(combo, 60) / 60) * 1.1;
 }
 function spawnFlames(x: number, y: number, count: number, spread: number, speed: number, baseR: number, star = starActive): void {
+  // GPU sanggup jauh lebih banyak api: semburan dibuat lebih rapat.
+  if (gpuFx.active) count = Math.round(count * 1.9);
   // Api hit = feedback gameplay inti, bukan dekorasi: tetap muncul
   // walau sistem prefers-reduced-motion (itu biang hit terasa polos).
   for (let i = 0; i < count; i++) {
@@ -397,7 +433,8 @@ function spawnFlames(x: number, y: number, count: number, spread: number, speed:
       star,
     });
   }
-  if (flames.length > 240) flames = flames.slice(-240);
+  const flameCap = gpuFx.active ? 560 : 240;
+  if (flames.length > flameCap) flames = flames.slice(-flameCap);
 }
 function spawnHitFx(lane: number, big = false, milestone = false): void {
   laneHitAt[lane] = performance.now();
@@ -425,7 +462,7 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
   // Semburan api menyembur naik dari receptor.
   spawnFlames(c.x, c.y - 4, Math.round((milestone ? 42 : big ? 30 : 22) * fs), 52, (milestone ? 330 : big ? 280 : 230) * fs, (milestone ? 14 : big ? 12 : 10) * fs);
   // Percikan streak: garis cepat menyembur ke atas menyebar.
-  const sparks = milestone ? 48 : big ? 36 : 28;
+  const sparks = Math.round((milestone ? 48 : big ? 36 : 28) * (gpuFx.active ? 1.7 : 1));
   for (let i = 0; i < sparks; i++) {
     const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
     const sp = 120 + Math.random() * (milestone ? 380 : big ? 300 : 220);
@@ -439,7 +476,7 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
     });
   }
   // Bintang sparkle berputar beterbangan dari receptor.
-  const stars = milestone ? 26 : big ? 20 : 15;
+  const stars = Math.round((milestone ? 26 : big ? 20 : 15) * (gpuFx.active ? 1.6 : 1));
   for (let i = 0; i < stars; i++) {
     const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
     const sp = 60 + Math.random() * (milestone ? 260 : big ? 200 : 150);
@@ -452,7 +489,8 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
       kind: "star", rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 14,
     });
   }
-  if (particles.length > 420) particles = particles.slice(-420);
+  const particleCap = gpuFx.active ? 980 : 420;
+  if (particles.length > particleCap) particles = particles.slice(-particleCap);
   kickShake(milestone ? 4.2 : big ? 2.2 : 1.1);
 }
 
@@ -687,6 +725,7 @@ function buildDemo(): { chart: Note[]; duration: number } {
   const density = DIFF[difficulty].density;
   let lane = 2;
   let sameLaneRun = 0;
+  let holdUntil = -1; // selama nada panjang bunyi, tidak ada note baru
   const intro = 4 * BEAT;
   for (let bar = 0; bar < BARS; bar++) {
     const root = CHORD_ROOTS[bar % 12]!;
@@ -706,8 +745,10 @@ function buildDemo(): { chart: Note[]; duration: number } {
       }
       // Gitar ritme: power chord tiap 8th, aksen di beat
       demoEvents.push({ time: t, play: (at) => guitarChord(at, root * 2, step % 2 === 0 ? 0.2 : 0.13) });
-      // Lead + chart: riff pentatonik, chart mengikuti nada lead
-      const playLead = rand() < density * intensity;
+      // Lead + chart: riff pentatonik, chart mengikuti nada lead.
+      // Nada yang lagi ditahan (hold) tidak ditimpa note baru — sama
+      // seperti chart lagu asli: panjang ya panjang, pendek ya bulet.
+      const playLead = t >= holdUntil && rand() < density * intensity;
       if (playLead) {
         let move = Math.floor(rand() * 5) - 2;
         if (move === 0) move = rand() < 0.5 ? -1 : 1;
@@ -719,15 +760,20 @@ function buildDemo(): { chart: Note[]; duration: number } {
         lane = nextLane;
         const scale = [1, 1.19, 1.335, 1.5, 1.78, 2, 2.38, 2.67];
         const freq = root * 4 * scale[Math.min(scale.length - 1, lane + Math.floor(rand() * 3))]!;
-        const isHold = rand() < 0.1;
+        // Nada tinggi jauh lebih sering ditahan panjang (kayak lead
+        // gitar beneran); nada rendah/ritme kebanyakan bulet pendek.
+        // Durasi bunyi lead = durasi hold chart, persis.
+        const isHold = rand() < (lane >= 3 ? 0.3 : lane === 2 ? 0.14 : 0.06);
         const hold = isHold ? BEAT * (1 + Math.floor(rand() * 2)) : 0;
+        if (hold > 0) holdUntil = t + hold;
         demoEvents.push({ time: t, play: (at) => leadNote(at, freq, hold > 0 ? hold : BEAT * 0.45) });
         chart.push({ time: t, lane, hold, hit: false, missed: false, holding: false, holdDone: false });
-        // Chord note dobel di aksen (medium/hard)
+        // Chord note dobel di aksen (medium/hard); kalau note utama
+        // panjang, pasangan chord-nya ikut panjang.
         if (difficulty !== "easy" && step % 4 === 0 && rand() < (difficulty === "expert" ? 0.7 : difficulty === "hard" ? 0.55 : 0.4)) {
           const lane2 = (lane + 2 + Math.floor(rand() * 2)) % LANES;
           if (lane2 !== lane) {
-            chart.push({ time: t, lane: lane2, hold: 0, hit: false, missed: false, holding: false, holdDone: false });
+            chart.push({ time: t, lane: lane2, hold, hit: false, missed: false, holding: false, holdDone: false });
           }
         }
       }
@@ -895,6 +941,7 @@ const DENSITY: Record<Density, {
 };
 let density: Density = "normal";
 let analyzedRaw: RawNote[] = [];
+let lastAnalysisDebug: unknown = null; // hook tes: kandidat chart terakhir
 // Beat grid lagu terakhir yang dianalisis: tempo + waktu tiap beat hasil
 // beat-tracking. Dipakai buat snap note ke subdivisi, garis fret, denyut
 // lampu/gitaris — semua mengikuti irama lagu aslinya.
@@ -1108,14 +1155,18 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
   };
 
   // Pass 1: kumpulkan kandidat onset + skor posisi spektral kontinu.
-  interface Cand { t: number; pos: number; midi: number; hold: number; strong: boolean; dom: number; second: number; fb: number; fm: number; fh: number; sc: number }
+  interface Cand { t: number; pos: number; midi: number; conf: number; hold: number; strong: boolean; pitchChange: boolean; dom: number; second: number; fb: number; fm: number; fh: number; sc: number }
   const cands: Cand[] = [];
   let lastCandAt = -9;
   let lastCandMidi = -1;
   for (let f = 2; f < frames - 2; f++) {
     const t = f * hopSec;
     if (t < 0.35 || t > buf.duration - 0.4) continue;
-    if (totalLogE[f]! < maxLogE - 2.2) continue;
+    // Frame serangan energinya masih rendah (jendela FFT baru kena
+    // awal bunyi) padahal flux-nya paling besar — gerbang energi
+    // harus lihat 2 frame berikutnya juga, kalau tidak nada yang
+    // masuk dari sepi (termasuk nada tinggi panjang) hilang.
+    if (Math.max(totalLogE[f]!, totalLogE[f + 1]!, totalLogE[f + 2]!) < maxLogE - 2.2) continue;
     const sc = score[f]!;
     const isOnset = sc >= floor && sc >= localMean(f) * cfg.thresholdK + 0.02 &&
       sc >= score[f - 1]! && sc >= score[f + 1]! && sc >= score[f - 2]! && sc >= score[f + 2]!;
@@ -1123,8 +1174,12 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     // Kalau pitch stabil bergeser >=3 semitone dari note terakhir dan
     // band gitarnya kuat, itu note riff juga — bukan cuma beat.
     const midiNow = pitchMidi[f]!;
+    // Lompatan persis 1 oktaf itu tracker-nya yang pindah harmonik,
+    // bukan nada baru — jangan dihitung ganti nada.
+    const midiDiff = lastCandMidi > 0 && midiNow > 0 ? Math.abs(midiNow - lastCandMidi) : 0;
+    const octaveFlip = Math.abs(midiDiff - 12) < 1.5 || Math.abs(midiDiff - 24) < 1.5;
     const isPitchChange = !isOnset && lastCandMidi > 0 && midiNow > 0 &&
-      Math.abs(midiNow - lastCandMidi) >= 3 && pitchConf[f]! > 0.35 &&
+      midiDiff >= 3 && !octaveFlip && pitchConf[f]! > 0.35 &&
       Math.abs(pitchMidi[f + 1]! - midiNow) < 1.2 &&
       Math.abs(pitchMidi[f + 2]! - midiNow) < 1.2 &&
       flux[1]![f]! > 0.015 && sc >= floor * 0.45;
@@ -1149,18 +1204,92 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     const pitchPos = Math.max(0, Math.min(4, (midiMed - 47) / (73 - 47) * 4));
     const pitchWeight = midiMed > 0 ? Math.min(0.96, 0.6 + conf * 0.5) * (fm >= fb ? 1 : 0.72) : 0;
     const riffPos = pos * (1 - pitchWeight) + pitchPos * pitchWeight;
+    // ---------- Sustain: nada ini beneran bertahan berapa lama? ----------
+    // Dulu hold cuma dicek di satu titik (+0,5 dtk) dan batal kalau ada
+    // onset lain di tengah — di lagu rock drum selalu bunyi, jadi nada
+    // tinggi yang ditahan panjang malah jadi bulet. Sekarang nadanya
+    // dilacak frame demi frame: pitch harus tetap (boleh geser oktaf
+    // karena tracker pindah harmonik, boleh vibrato/bend tipis) dan
+    // energi band gitarnya tidak runtuh. Drum yang lewat cuma bikin
+    // 1-4 frame kotor, ditoleransi. Durasi hold = durasi bunyi aslinya
+    // (dipotong nanti kalau nada berikutnya masuk), bukan angka tetap.
+    // Nada pendek yang energinya langsung jatuh tetap bulet.
     let hold = 0;
-    const sustainFrames = Math.round(0.5 / hopSec);
-    const pitchSustained = midiMed > 0 && f + sustainFrames < frames &&
-      Math.abs(pitchMidi[f + sustainFrames]! - midiMed) < 1.5;
-    if (f + sustainFrames < frames &&
-        logE[domBand]![f + sustainFrames]! > logE[domBand]![f]! - 0.35 &&
-        score[f + Math.round(0.25 / hopSec)]! < sc * 0.5 &&
-        (pitchSustained || midiMed <= 0)) hold = 0.55;
+    const melodic = midiMed > 0 && conf > 0.16 && fm >= fb * 0.4;
+    if (melodic) {
+      const refE = Math.max(logE[1]![f]!, logE[1]![f + 1]!, logE[1]![Math.min(frames - 1, f + 2)]!);
+      const maxFrames = Math.min(frames - 1, f + Math.round(3.2 / hopSec));
+      let lastGood = f;
+      let dirty = 0;
+      for (let g = f + 2; g <= maxFrames; g++) {
+        const m = pitchMidi[g]!;
+        let pitchGood = false;
+        if (m > 0 && pitchConf[g]! > 0.1) {
+          const d = Math.abs(m - midiMed);
+          const dClass = Math.min(d, Math.abs(d - 12), Math.abs(d - 24));
+          pitchGood = dClass < 0.85;
+        }
+        // Energi boleh meluruh pelan (senar/vokal), tapi kalau sudah
+        // jatuh jauh dari serangan awalnya, nadanya sudah mati.
+        const energyGood = logE[1]![g]! > refE - 1.05 && logE[1]![g]! > maxLogE - 2.6;
+        if (pitchGood && energyGood) { lastGood = g; dirty = 0; }
+        else if (++dirty > 4) break; // >~95 ms kotor berturut-turut: selesai
+      }
+      const dur = (lastGood - f) * hopSec;
+      if (dur >= 0.32) hold = Math.min(dur, 3.2);
+    } else if (domBand === 1 && fm > fb && fm > fh) {
+      // Power chord tanpa pitch jelas: energi mid bertahan lama dan
+      // tidak ada serangan mid baru yang keras = chord ditahan.
+      const refE = Math.max(logE[1]![f]!, logE[1]![f + 1]!);
+      const maxFrames = Math.min(frames - 1, f + Math.round(2.4 / hopSec));
+      let lastGood = f;
+      let dirty = 0;
+      for (let g = f + 2; g <= maxFrames; g++) {
+        const energyGood = logE[1]![g]! > refE - 0.8 && flux[1]![g]! < 0.16;
+        if (energyGood) { lastGood = g; dirty = 0; }
+        else if (++dirty > 3) break;
+      }
+      const dur = (lastGood - f) * hopSec;
+      if (dur >= 0.45) hold = Math.min(dur, 2.4);
+    }
     const second = [fb, fm, fh].sort((a, b) => b - a)[1]!;
-    cands.push({ t, pos: riffPos, midi: midiMed, hold, strong: sc > floor * 2.2, dom, second, fb, fm, fh, sc });
+    cands.push({ t, pos: riffPos, midi: midiMed, conf, hold, strong: sc > floor * 2.2, pitchChange: isPitchChange, dom, second, fb, fm, fh, sc });
     lastCandAt = t;
     if (midiMed > 0) lastCandMidi = midiMed;
+  }
+  lastAnalysisDebug = cands.map((c) => ({
+    t: +c.t.toFixed(3), midi: +c.midi.toFixed(1), conf: +c.conf.toFixed(2),
+    hold: +c.hold.toFixed(2), fb: +c.fb.toFixed(3), fm: +c.fm.toFixed(3),
+    fh: +c.fh.toFixed(3), sc: +c.sc.toFixed(3), pc: c.pitchChange,
+  }));
+  // ---------- Hold tidak ditimpa note lain ----------
+  // Selama nada panjang bunyi, kandidat di tengahnya kebanyakan drum
+  // (kick/snare/hat) — itu dibuang, pemain lagi nahan tombol. Yang
+  // boleh memotong hold cuma nada melodi berikutnya beneran: pitch
+  // berubah jelas, atau serangan ulang nada yang sama (riff berulang
+  // cepat berarti nadanya memang pendek-pendek, hold-nya dibatalkan).
+  {
+    const keptCands: Cand[] = [];
+    for (const c of cands) {
+      const prev = keptCands[keptCands.length - 1];
+      if (prev && prev.hold > 0 && c.t > prev.t + 0.05 && c.t < prev.t + prev.hold - 0.06) {
+        const diff = prev.midi > 0 && c.midi > 0 ? Math.abs(c.midi - prev.midi) : -1;
+        const diffClass = diff < 0 ? -1 : Math.min(diff, Math.abs(diff - 12), Math.abs(diff - 24));
+        const nextMelody = c.pitchChange ||
+          (diffClass >= 1.8 && c.fm >= c.fb && c.conf > 0.18) ||
+          // Serangan ulang nada sama / naik setengah nada: pitch-nya
+          // yakin dan band gitar yang menghantam — bukan snare (pitch
+          // snare acak, keyakinannya rendah).
+          (diffClass >= 0 && diffClass < 1.8 && c.conf > 0.28 &&
+            c.fm > c.dom * 0.5 && c.sc > floor);
+        if (!nextMelody) continue; // drum lewat: hold lanjut terus
+        prev.hold = c.t - prev.t;
+        if (prev.hold < 0.32) prev.hold = 0; // ternyata pendek: bulet
+      }
+      keptCands.push(c);
+    }
+    cands.length = 0;
+    cands.push(...keptCands);
   }
   // ---------- Beat-tracking: tempo + grid beat lagu ----------
   // Envelope ketukan drum (bass+high dominan) -> autokorelasi buat tempo
@@ -1292,7 +1421,14 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       if (!onBeat && !onHalf && density === "normal" && c.sc < floor * 1.7 && !drumAccent) continue;
       if (!onBeat && density === "santai" && c.sc < floor * 1.25 && !drumAccent) continue;
       c.t = Math.max(0.05, snapT);
-      if (c.hold > 0) c.hold = Math.max(subdivDur, Math.round(c.hold / subdivDur) * subdivDur);
+      if (c.hold > 0) {
+        // Ekor hold di-snap ke grid beat juga: nada panjang berakhir
+        // tepat di ketukan, bukan di tengah-tengah subdivisi.
+        const endPh = beatPhaseOf(beats, c.t + c.hold, periodSec);
+        const gridEnd = Math.round(endPh * subdiv) / subdiv;
+        c.hold = timeOfPhase(beats, gridEnd, periodSec) - c.t;
+        if (c.hold < 0.26) c.hold = 0;
+      }
       if (onBeat && drumAccent) c.strong = true;
       snapped.push(c);
     }
@@ -1362,10 +1498,27 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     if (cfg.chordProb > 0 && c.strong && c.fb > c.dom * 0.5 && c.fm > c.dom * 0.5) {
       const lane2 = c.dom === c.fb ? 3 : c.dom === c.fh ? 1 : (lane <= 2 ? 4 : 0);
       if (lane2 !== lane && c.t - lastLaneAt[lane2]! >= cfg.laneGap) {
-        raw.push({ time: c.t, lane: lane2, hold: 0 });
+        raw.push({ time: c.t, lane: lane2, hold: c.hold });
         lastLaneAt[lane2] = c.t;
       }
     }
+  }
+  // Rapikan ekor hold: tidak boleh nabrak note berikutnya di lane
+  // yang sama, dan sisa ekor yang kependekan jadi bulet saja.
+  raw.sort((a, b) => a.time - b.time || a.lane - b.lane);
+  for (let i = 0; i < raw.length; i++) {
+    const n = raw[i]!;
+    if (n.hold <= 0) continue;
+    n.hold = Math.min(n.hold, 4);
+    for (let j = i + 1; j < raw.length; j++) {
+      const m = raw[j]!;
+      if (m.time > n.time + n.hold) break;
+      if (m.lane === n.lane && m.time > n.time + 0.05) {
+        n.hold = Math.min(n.hold, m.time - n.time - 0.05);
+        break;
+      }
+    }
+    if (n.hold < 0.26) n.hold = 0;
   }
   return cleanRawNotes(raw);
 }
@@ -3324,10 +3477,28 @@ function draw(now: number): void {
   drawBand(now, beatPulse);
   drawGuitarist(now, beatPulse);
 
-  // Papan premium gelap tenang: charcoal dalam, kilau tengah statis,
-  // glow tepi amber, inlay elegan diam. Tanpa serat kayu kasar dan
-  // tanpa fret berjalan (bikin pusing) — tekstur halus tidak bergerak.
+  // Papan highway ala Guitar Hero: permukaan ebony gelap bertekstur,
+  // strip lane berwarna samar, garis pemisah + senar lane jelas, fret
+  // bar mengikuti beat lagu (tipis, alpha rendah, fade di ujung jauh —
+  // terasa iramanya tanpa garis kasar yang bikin pusing), rel logam
+  // samping berstud, nut di ujung atas, garis pukul di receptor.
   const railGlow = Math.min(combo, 50) / 50;
+  // Dinding samping papan: ketebalan fisik, papan tidak terasa kertas.
+  for (const side of [-1, 1]) {
+    const ex0 = side < 0 ? top.left : top.right;
+    const ex1 = side < 0 ? bot.left : bot.right;
+    const wallGrad = ctx.createLinearGradient(0, top.y, 0, bot.y);
+    wallGrad.addColorStop(0, "#05060a");
+    wallGrad.addColorStop(1, side < 0 ? "#1a140d" : "#120e0a");
+    ctx.beginPath();
+    ctx.moveTo(ex0, top.y);
+    ctx.lineTo(ex0 + side * 13, top.y + 7);
+    ctx.lineTo(ex1 + side * 17, bot.y + 4);
+    ctx.lineTo(ex1, bot.y);
+    ctx.closePath();
+    ctx.fillStyle = wallGrad;
+    ctx.fill();
+  }
   // Glow luar papan (bayangan amber lembut di sekeliling tepi)
   ctx.save();
   highwayPath();
@@ -3338,11 +3509,11 @@ function draw(now: number): void {
   ctx.restore();
   highwayPath();
   const surf = ctx.createLinearGradient(top.left, 0, top.right, 0);
-  surf.addColorStop(0, "#0d0e13");
-  surf.addColorStop(0.28, "#171922");
-  surf.addColorStop(0.5, "#1d1f2a");
-  surf.addColorStop(0.72, "#171922");
-  surf.addColorStop(1, "#0d0e13");
+  surf.addColorStop(0, "#0a0b10");
+  surf.addColorStop(0.28, "#15161f");
+  surf.addColorStop(0.5, "#1e2029");
+  surf.addColorStop(0.72, "#15161f");
+  surf.addColorStop(1, "#0a0b10");
   ctx.fillStyle = surf;
   ctx.fill();
   // Lapisan tekstur HD 2048 di atas permukaan (pattern supersample 4x).
@@ -3363,26 +3534,67 @@ function draw(now: number): void {
   depth.addColorStop(1, "rgba(255,190,110,0.05)");
   ctx.fillStyle = depth;
   ctx.fill();
-  // Rel tepi dobel: glow amber lebar samar + garis krem tipis di dalam,
-  // membara oranye saat kombo tinggi.
+  // Rel samping logam ala Guitar Hero: badan rel gelap tebal, muka
+  // logam terang di tepi dalam, glow amber/biru Star Power membara
+  // ikut kombo, stud lampu kecil diam di sepanjang rel.
   for (const side of [-1, 1]) {
     const x0 = side < 0 ? top.left : top.right;
     const x1 = side < 0 ? bot.left : bot.right;
+    ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(x0, top.y); ctx.lineTo(x1, bot.y);
-    ctx.strokeStyle = starActive ? `rgba(87,200,255,${0.5 + 0.3 * beatPulse})` : `rgba(255,166,66,${0.16 + railGlow * 0.3})`;
-    ctx.lineWidth = 7 + railGlow * 5;
+    ctx.strokeStyle = "rgba(4,5,8,0.92)";
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    const metal = ctx.createLinearGradient(0, top.y, 0, bot.y);
+    metal.addColorStop(0, "#4a4d58");
+    metal.addColorStop(0.5, "#8b8fa0");
+    metal.addColorStop(1, "#5a5e6c");
+    ctx.beginPath(); ctx.moveTo(x0 + side * 3.5, top.y); ctx.lineTo(x1 + side * 4.5, bot.y);
+    ctx.strokeStyle = metal;
+    ctx.lineWidth = 3.4;
     ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x0, top.y); ctx.lineTo(x1, bot.y);
-    ctx.strokeStyle = `rgba(255,${Math.round(236 - railGlow * 56)},${Math.round(204 - railGlow * 104)},${0.62 + railGlow * 0.33})`;
-    ctx.lineWidth = 1.8 + railGlow * 1.2;
+    ctx.strokeStyle = starActive ? `rgba(87,200,255,${0.5 + 0.3 * beatPulse})` : `rgba(255,166,66,${0.2 + railGlow * 0.34})`;
+    ctx.lineWidth = 6 + railGlow * 5;
     ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0 - side * 2.5, top.y); ctx.lineTo(x1 - side * 3, bot.y);
+    ctx.strokeStyle = starActive
+      ? `rgba(191,233,255,${0.75 + 0.25 * beatPulse})`
+      : `rgba(255,${Math.round(236 - railGlow * 56)},${Math.round(204 - railGlow * 104)},${0.72 + railGlow * 0.28})`;
+    ctx.lineWidth = 1.9 + railGlow * 1.2;
+    ctx.stroke();
+    // Stud rel: titik lampu diam mengikuti perspektif papan.
+    for (let i = 0; i < 7; i++) {
+      const pStud = 0.08 + i * 0.145;
+      const bs = getHighwayBounds(pStud);
+      const sx = (side < 0 ? bs.left : bs.right) + side * 4;
+      const sr = 1.6 + pStud * 2.4;
+      ctx.beginPath();
+      ctx.arc(sx, bs.y, sr, 0, Math.PI * 2);
+      ctx.fillStyle = starActive
+        ? `rgba(140,220,255,${0.55 + 0.4 * beatPulse})`
+        : `rgba(255,183,80,${0.4 + railGlow * 0.45 + beatPulse * 0.15})`;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx - sr * 0.3, bs.y - sr * 0.3, sr * 0.38, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,252,240,0.75)";
+      ctx.fill();
+    }
   }
-  ctx.beginPath();
-  ctx.moveTo(top.left, top.y);
-  ctx.lineTo(top.right, top.y);
-  ctx.strokeStyle = "rgba(255,214,150,0.4)";
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
+  // Nut di ujung atas papan (seperti nut gitar): palang terang tempat
+  // note lahir, dengan bayangan tipis di bawahnya.
+  {
+    const nutGrad = ctx.createLinearGradient(0, top.y - 5, 0, top.y + 6);
+    nutGrad.addColorStop(0, "#e8e2d2");
+    nutGrad.addColorStop(0.45, "#b9b2a0");
+    nutGrad.addColorStop(1, "#6e685a");
+    ctx.fillStyle = nutGrad;
+    ctx.fillRect(top.left - 6, top.y - 4, top.width + 12, 7);
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(top.left - 6, top.y + 3, top.width + 12, 3);
+    ctx.fillStyle = "rgba(255,255,255,0.5)";
+    ctx.fillRect(top.left - 6, top.y - 4, top.width + 12, 1.4);
+  }
 
   const t = phase === "menu" || phase === "over" ? -10 : songTime();
   const approach = DIFF[difficulty].speed;
@@ -3391,8 +3603,10 @@ function draw(now: number): void {
   highwayPath();
   ctx.clip(); // garis beat, kilat lane, note terpotong tepi pagar
 
-  // Strip lane bergantian samar: permukaan papan terasa berdimensi.
-  for (let lane = 0; lane < LANES; lane += 2) {
+  // Strip lane berwarna sangat samar ala Guitar Hero: tiap lane
+  // bernuansa warna tombolnya, papan langsung kebaca lima jalurnya
+  // tanpa jadi pelangi yang mengganggu note.
+  for (let lane = 0; lane < LANES; lane++) {
     const a = getLaneCenter(lane, 0);
     const b = getLaneCenter(lane, 1.04);
     ctx.beginPath();
@@ -3401,8 +3615,16 @@ function draw(now: number): void {
     ctx.lineTo(b.x + b.laneW / 2, b.y);
     ctx.lineTo(b.x - b.laneW / 2, b.y);
     ctx.closePath();
-    ctx.fillStyle = "rgba(255,255,255,0.02)";
+    const strip = ctx.createLinearGradient(0, a.y, 0, b.y);
+    strip.addColorStop(0, LANE_COLORS[lane] + "05");
+    strip.addColorStop(0.55, LANE_COLORS[lane] + "0d");
+    strip.addColorStop(1, LANE_COLORS[lane] + "17");
+    ctx.fillStyle = strip;
     ctx.fill();
+    if (lane % 2 === 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.018)";
+      ctx.fill();
+    }
   }
   // Serat perspektif sangat halus di atas tekstur HD: 160 garis alpha
   // rendah mengikuti arah papan (statis, tidak bergerak/berkedip) —
@@ -3434,16 +3656,101 @@ function draw(now: number): void {
     ctx.fillStyle = sheen;
     ctx.fill();
   }
-  // Enam senar tipis samar di atas papan (di bawah note)
-  for (let i = 0; i < 6; i++) {
-    const frac = 0.06 + (i / 5) * 0.88;
-    const a = getHighwayBounds(0);
-    const b = getHighwayBounds(1.04);
+  // Fret bar beat ala Guitar Hero: palang melintang mengikuti beat
+  // lagu asli (grid beat-tracking / demo 168 BPM), palang birama tiap
+  // 4 beat lebih tegas + takik di rel. Tipis, alpha rendah, fade di
+  // ujung jauh dan sesudah receptor — irama kebaca, tidak bikin
+  // pusing. Reduced-motion: palang diam di kedalaman tetap.
+  {
+    const drawFret = (p: number, measure: boolean, alphaMul: number): void => {
+      if (p < -0.02 || p > 1.06) return;
+      const bf = getHighwayBounds(p);
+      const fadeTop = Math.min(1, Math.max(0, p / 0.16));
+      const fadeBot = p > 1 ? Math.max(0, 1 - (p - 1) / 0.06) : 1;
+      const alpha = (measure ? 0.34 : 0.15) * fadeTop * fadeBot * alphaMul;
+      if (alpha <= 0.004) return;
+      const wBar = (measure ? 2.6 : 1.4) * (0.55 + p * 0.75);
+      ctx.beginPath();
+      ctx.moveTo(bf.left, bf.y + wBar * 0.9);
+      ctx.lineTo(bf.right, bf.y + wBar * 0.9);
+      ctx.strokeStyle = `rgba(0,0,0,${alpha * 0.9})`;
+      ctx.lineWidth = wBar;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bf.left, bf.y);
+      ctx.lineTo(bf.right, bf.y);
+      ctx.strokeStyle = starActive
+        ? `rgba(160,225,255,${alpha})`
+        : `rgba(255,244,222,${alpha})`;
+      ctx.lineWidth = wBar;
+      ctx.stroke();
+      if (measure) {
+        for (const side of [-1, 1]) {
+          const tx = side < 0 ? bf.left : bf.right;
+          ctx.beginPath();
+          ctx.moveTo(tx - side * 2, bf.y);
+          ctx.lineTo(tx + side * (5 + p * 5), bf.y);
+          ctx.strokeStyle = starActive
+            ? `rgba(140,220,255,${alpha * 1.5})`
+            : `rgba(255,183,80,${alpha * 1.5})`;
+          ctx.lineWidth = wBar + 0.8;
+          ctx.stroke();
+        }
+      }
+    };
+    if (phase === "playing" || phase === "paused") {
+      if (reducedMotion) {
+        for (const [p, m] of [[0.18, false], [0.38, false], [0.58, true], [0.78, false], [0.94, false]] as Array<[number, boolean]>) drawFret(p, m, 0.8);
+      } else {
+        const offset = syncOffsetMs / 1000;
+        if (lastSource === "demo") {
+          const k0 = Math.max(0, Math.floor((t - offset) / BEAT) - 1);
+          for (let k = k0; k < k0 + 40; k++) {
+            const p = 1 - (k * BEAT + offset - t) / approach;
+            if (p < -0.02) break;
+            drawFret(p, k % 4 === 0, 1);
+          }
+        } else if (songBeat && songBeat.beats.length > 1) {
+          const beats = songBeat.beats;
+          let lo = 0, hi = beats.length - 1;
+          const target = t - offset - approach * 0.1;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (beats[mid]! < target) lo = mid + 1; else hi = mid; }
+          for (let k = Math.max(0, lo - 1); k < beats.length; k++) {
+            const p = 1 - (beats[k]! + offset - t) / approach;
+            if (p < -0.02) break;
+            drawFret(p, k % 4 === 0, 1);
+          }
+        } else {
+          // Chart impor tanpa grid beat: palang tiap 0,5 dtk, lebih samar.
+          const k0 = Math.max(0, Math.floor((t - offset) / 0.5) - 1);
+          for (let k = k0; k < k0 + 24; k++) {
+            const p = 1 - (k * 0.5 + offset - t) / approach;
+            if (p < -0.02) break;
+            drawFret(p, k % 4 === 0, 0.65);
+          }
+        }
+      }
+    } else {
+      // Menu/hasil: palang diam, papan tidak kosong melompong.
+      for (const [p, m] of [[0.16, false], [0.34, false], [0.52, true], [0.7, false], [0.86, false]] as Array<[number, boolean]>) drawFret(p, m, 0.9);
+    }
+  }
+  // Senar di tengah tiap lane (di bawah note): warna lane samar +
+  // inti terang tipis, seperti senar gitar di atas fretboard.
+  for (let lane = 0; lane < LANES; lane++) {
+    const a = getLaneCenter(lane, 0);
+    const b = getLaneCenter(lane, 1.04);
     ctx.beginPath();
-    ctx.moveTo(a.left + a.width * frac, a.y);
-    ctx.lineTo(b.left + b.width * frac, b.y);
-    ctx.strokeStyle = "rgba(245,238,220,0.13)";
-    ctx.lineWidth = 1;
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = (starActive ? "#57c8ff" : LANE_COLORS[lane]!) + "30";
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = "rgba(255,250,238,0.16)";
+    ctx.lineWidth = 0.9;
     ctx.stroke();
   }
   // Kilat lane saat ditekan (datar, di dalam pagar)
@@ -3457,18 +3764,45 @@ function draw(now: number): void {
     ctx.lineTo(b.x + b.laneW / 2, b.y);
     ctx.lineTo(b.x - b.laneW / 2, b.y);
     ctx.closePath();
-    ctx.fillStyle = LANE_COLORS[lane] + "16";
+    ctx.fillStyle = LANE_COLORS[lane] + "24";
     ctx.fill();
   }
-  // Garis pemisah lane statis
-  ctx.strokeStyle = "rgba(255,255,255,0.08)";
-  ctx.lineWidth = 1;
+  // Garis pemisah lane JELAS: alur gelap + garis terang di atasnya,
+  // lima jalur kebaca sekilas walau note lagi rapat.
   for (let lane = 1; lane < LANES; lane++) {
     const a = getHighwayBounds(0);
     const b = getHighwayBounds(1.04);
+    const ax = a.left + (a.width / LANES) * lane;
+    const bx = b.left + (b.width / LANES) * lane;
     ctx.beginPath();
-    ctx.moveTo(a.left + (a.width / LANES) * lane, a.y);
-    ctx.lineTo(b.left + (b.width / LANES) * lane, b.y);
+    ctx.moveTo(ax, a.y);
+    ctx.lineTo(bx, b.y);
+    ctx.strokeStyle = "rgba(0,0,0,0.55)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ax, a.y);
+    ctx.lineTo(bx, b.y);
+    ctx.strokeStyle = starActive ? "rgba(160,225,255,0.34)" : "rgba(255,246,230,0.26)";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
+  // Garis pukul melintang di receptor: patokan mata kapan note kena.
+  {
+    const bh = getHighwayBounds(1);
+    ctx.beginPath();
+    ctx.moveTo(bh.left, bh.y + 2);
+    ctx.lineTo(bh.right, bh.y + 2);
+    ctx.strokeStyle = "rgba(0,0,0,0.5)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bh.left, bh.y);
+    ctx.lineTo(bh.right, bh.y);
+    ctx.strokeStyle = starActive
+      ? `rgba(160,225,255,${0.4 + 0.3 * beatPulse})`
+      : `rgba(255,240,214,${0.3 + 0.18 * beatPulse})`;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
   }
   // Inlay elegan DIAM (mother-of-pearl): belah ketupat kecil di tengah
@@ -3758,10 +4092,14 @@ function draw(now: number): void {
   }
   // Ledakan hit "tas tas tas": flash radial + shockwave dobel mengembang
   // cepat + cincin receptor. Semua additive, fade <450ms.
+  // Kalau WebGPU aktif, flash/shockwave/partikel/api digambar GPU
+  // (buildGpuItems di bawah) — di sini array-nya tetap diprune, tapi
+  // gambar Canvas 2D-nya dilewati supaya tidak dobel.
+  const gpuDraw = gpuFx.active;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   flashes = flashes.filter((f) => now - f.born < 420);
-  for (const f of flashes) {
+  for (const f of gpuDraw ? [] as Flash[] : flashes) {
     const k = (now - f.born) / 420;
     const r = f.maxR * (0.35 + 0.65 * k);
     const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
@@ -3775,7 +4113,7 @@ function draw(now: number): void {
     ctx.fill();
   }
   shockwaves = shockwaves.filter((s) => now - s.born - s.delay < 650);
-  for (const s of shockwaves) {
+  for (const s of gpuDraw ? [] as Shockwave[] : shockwaves) {
     const age = now - s.born - s.delay;
     if (age < 0) continue;
     const k = age / 650;
@@ -3827,7 +4165,7 @@ function draw(now: number): void {
   }
   // Percikan streak + bintang sparkle berputar beterbangan.
   particles = particles.filter((pt) => now - pt.born < pt.life);
-  if (particles.length) {
+  if (particles.length && !gpuDraw) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
@@ -3880,7 +4218,7 @@ function draw(now: number): void {
   // Partikel api naik: tetesan api memanjang ke atas, menyusut & memudar,
   // warna mendingin kuning → oranye → merah selama naik.
   flames = flames.filter((f) => now - f.born < f.life);
-  if (flames.length) {
+  if (flames.length && !gpuDraw) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     for (const f of flames) {
@@ -3964,6 +4302,108 @@ function draw(now: number): void {
     const age = now - judgeAt;
     judgeEl.style.opacity = age > 980 ? "0" : String((judgeText === "MISS" ? 0.55 : 1) * (1 - Math.max(0, age - 680) / 300));
   }
+}
+
+
+// ---------- Layer efek WebGPU ----------
+// Mengubah array efek yang sama (flames/particles/flashes/shockwaves/
+// fireworks) jadi item instanced buat GPU. Posisi dihitung dengan rumus
+// yang sama persis seperti gambar Canvas 2D-nya, jadi rasa hit-nya
+// identik — cuma lebih rapat, lebih halus, dan glow-nya additive HD.
+const hexRgbCache = new Map<string, [number, number, number]>();
+function hexRgb(hex: string): [number, number, number] {
+  let v = hexRgbCache.get(hex);
+  if (!v) {
+    const n = parseInt(hex.slice(1), 16);
+    v = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    hexRgbCache.set(hex, v);
+  }
+  return v;
+}
+function buildGpuItems(now: number): GpuFxItem[] {
+  const items: GpuFxItem[] = [];
+  const push = (x: number, y: number, sx: number, sy: number, hex: string, a: number, rot: number, kind: number): void => {
+    if (a <= 0.004 || sx <= 0.3 || sy <= 0.3) return;
+    const [r, g, b] = hexRgb(hex);
+    items.push({ x, y, sx, sy, r, g, b, a: Math.min(1, a), rot, kind });
+  };
+  for (const f of flashes) {
+    const k = (now - f.born) / 420;
+    if (k < 0 || k >= 1) continue;
+    const r = f.maxR * (0.35 + 0.65 * k);
+    push(f.x, f.y, r, r * 0.66, f.color, 0.95 * (1 - k) * (1 - k), 0, FX_GLOW);
+  }
+  for (const s of shockwaves) {
+    const age = now - s.born - s.delay;
+    if (age < 0 || age >= 650) continue;
+    const k = age / 650;
+    const ease = 1 - Math.pow(1 - k, 3);
+    const rx = 12 + (s.maxR - 12) * ease;
+    push(s.x, s.y, rx, rx * 0.62, s.color, 0.95 * (1 - k), 0, FX_RING);
+  }
+  for (const pt of particles) {
+    const age = (now - pt.born) / 1000;
+    const k = (now - pt.born) / pt.life;
+    if (k < 0 || k >= 1) continue;
+    const x = pt.x + pt.vx * age;
+    const y = pt.y + pt.vy * age + 260 * age * age;
+    if (pt.kind === "spark") {
+      const vy = pt.vy + 520 * age;
+      const len = Math.hypot(pt.vx, vy) * 0.055 + 7;
+      push(x, y, len, pt.r * (1 - k * 0.5) * 1.7, pt.color, 0.95 * (1 - k), Math.atan2(vy, pt.vx), FX_STREAK);
+      push(x, y, pt.r * 2.4, pt.r * 2.4, "#ffffff", 0.8 * (1 - k), 0, FX_GLOW);
+    } else {
+      const scale = Math.sin(Math.min(1, k * 1.15) * Math.PI);
+      const r = pt.r * (0.35 + 0.85 * scale) * 1.25;
+      push(x, y, r, r, pt.color, 0.95 * (1 - k * k), pt.rot + pt.vr * age, FX_STAR);
+    }
+  }
+  for (const f of flames) {
+    const age = (now - f.born) / 1000;
+    const k = (now - f.born) / f.life;
+    if (k < 0 || k >= 1) continue;
+    const x = f.x + f.vx * age + Math.sin(now / 130 + f.seed) * 5 * k;
+    const y = f.y + f.vy * age * (1 - 0.35 * k);
+    const r = f.r * (1 - k * 0.75);
+    const hex = f.star ? "#2e9bff" : k < 0.35 ? "#ff8c1e" : "#ff5014";
+    push(x, y, r * 1.2, r * 2.0, hex, 0.72 * (1 - k), Math.sin(now / 160 + f.seed) * 0.16, FX_FLAME);
+  }
+  // Halo glow di receptor yang baru kena + semua receptor saat Star Power.
+  for (let lane = 0; lane < LANES; lane++) {
+    const c = getLaneCenter(lane, 1);
+    const hitAge = now - laneHitAt[lane]!;
+    if (hitAge < 300) {
+      const k = hitAge / 300;
+      push(c.x, c.y, c.laneW * 0.62, c.laneW * 0.4, starActive ? "#57c8ff" : LANE_COLORS[lane]!, 0.55 * (1 - k), 0, FX_GLOW);
+    } else if (starActive && phase === "playing") {
+      push(c.x, c.y - 6, c.laneW * 0.5, c.laneW * 0.34, "#2e9bff", 0.16 + 0.07 * Math.sin(now / 180 + lane), 0, FX_GLOW);
+    }
+  }
+  // Kepala + ekor roket firework sebagai glow/streak GPU.
+  for (const f of fireworks) {
+    const age = (now - f.born) / 1000;
+    const x = f.x + f.vx * age;
+    const y = f.y + f.vy * age + 190 * age * age;
+    push(x, y + 26, 5, 34, f.color, 0.5, Math.atan2(1, f.vx / 240) - Math.PI / 2, FX_STREAK);
+    push(x, y, 15, 15, f.color, 0.9, 0, FX_GLOW);
+  }
+  // Bara ambient naik pelan saat kombo panas / Star Power (deterministik,
+  // tanpa state): panggung terasa hidup, geraknya lambat tidak pusing.
+  if (phase === "playing" && (combo >= 20 || starActive) && !reducedMotion) {
+    const half = Math.min(W * 0.34, 320);
+    const count = starActive ? 90 : 56;
+    for (let i = 0; i < count; i++) {
+      const seed = i * 137.508;
+      const speed = 26 + (i % 7) * 7;
+      const rise = (now / 1000 * speed + seed * 3.1) % (H * 0.78);
+      const x = W / 2 + Math.sin(seed) * half + Math.sin(now / 900 + seed) * 9;
+      const y = H - 30 - rise;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(now / 420 + seed * 2.0));
+      const fade = Math.sin(Math.min(1, rise / (H * 0.78)) * Math.PI);
+      push(x, y, 3.4, 5.2, starActive ? "#57c8ff" : "#ffab4a", 0.34 * tw * fade, 0, FX_FLAME);
+    }
+  }
+  return items;
 }
 
 // ---------- Input ----------
@@ -4398,6 +4838,7 @@ function frame(now: number): void {
   pollGamepad();
   updateGameplay();
   draw(now);
+  if (gpuFx.active) gpuFx.render(buildGpuItems(now), now);
   requestAnimationFrame(frame);
 }
 void checkBackendHealth();
@@ -4420,6 +4861,9 @@ requestAnimationFrame(frame);
   get solo() { return { start: soloStart, end: soloEnd, hits: soloHits, total: soloTotal, state: soloState, pct: soloPct, bonus: soloBonus }; },
   get encore() { return { start: encoreStart, active: encoreActive }; },
   get fireworks() { return fireworks.length; },
+  get gpu() { return { active: gpuFx.active, status: gpuFx.status, count: gpuFx.lastCount }; },
+  get analysis() { return lastAnalysisDebug; },
+  hitFx(lane: number) { spawnHitFx(lane, true, true); },
   activateStarPower,
   songTime,
 };

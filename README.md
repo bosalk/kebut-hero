@@ -59,8 +59,21 @@ mau bersih-bersih.
 - **Gitaris panggung** di kiri highway: strum tiap note kena, headbang
   mengikuti beat yang makin liar ikut kombo, tangan kiri geser di neck
   mengikuti lane, nunduk lesu tiap miss, lompat + gitar berapi di kombo
-  tinggi. Highway-nya **papan premium gelap tenang**: glow tepi amber, inlay elegan diam, enam senar tipis samar,
-  tekstur halus statis — tanpa serat kayu kasar dan fret berjalan yang bikin pusing.
+  tinggi. Highway-nya **papan ala Guitar Hero**: permukaan ebony gelap
+  bertekstur, strip lane berwarna samar, garis pemisah + senar lane jelas,
+  fret bar mengikuti beat lagu (birama tiap 4 beat lebih tegas, tipis dan
+  fade di ujung jauh biar tidak bikin pusing), rel logam samping berstud,
+  nut di ujung atas, garis pukul di receptor, inlay mother-of-pearl diam.
+
+- **⚡ WebGPU FX**: api, partikel, glow, shockwave, dan sparkle digambar
+  GPU (instanced quads + shader WGSL, blending additive) di layer
+  transparan di atas game, resolusi HD mengikuti skala render canvas
+  utama. Semburan api/percikan dibuat lebih rapat karena GPU sanggup,
+  plus halo glow receptor dan bara ambient saat kombo panas/Star Power.
+  Statusnya tampil di menu ("⚡ WebGPU FX aktif" atau "Canvas FX …").
+  Kalau browser tidak support WebGPU (atau device GPU lost di tengah
+  main), efek yang sama otomatis digambar Canvas 2D seperti sebelumnya —
+  gameplay tidak berubah. Matikan manual: buka game dengan `?gpu=off`.
 
 ## Stick / gitar USB
 
@@ -93,7 +106,14 @@ Audio di-decode (`decodeAudioData`), lalu dianalisis per frame dengan FFT:
 4. Note dobel (chord) cuma buat power-chord beneran: bass + mid
    menghantam bersamaan.
 5. **Cooldown** global dan per lane supaya note tidak menumpuk mustahil.
-6. Nada + energi yang bertahan sesudah onset jadi note panjang (hold).
+6. **Sustain dilacak frame demi frame**: nada yang pitch + energinya
+   bertahan ≥0,32 detik jadi **note panjang (hold) sepanjang bunyi
+   aslinya** — nada tinggi yang ditahan tidak lagi jadi bulet cuma
+   karena drum bunyi di tengahnya. Nada pendek yang energinya
+   langsung jatuh, dan riff nada sama yang dipetik berulang, tetap
+   **bulet**. Selama hold bunyi, ketukan drum di tengahnya tidak
+   jadi note (pemain lagi nahan tombol); hold dipotong tepat saat
+   nada melodi berikutnya masuk, ekornya di-snap ke grid beat.
 7. **Beat-tracking**: tempo dideteksi dari envelope ketukan drum
    (autokorelasi 55–190 BPM), lalu urutan beat dilacak dengan dynamic
    programming mengikuti drift tempo lagu. Semua note **di-snap ke
