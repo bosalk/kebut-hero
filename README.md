@@ -3,6 +3,14 @@
 Game rhythm gitar 5 lane mirip Guitar Hero, buat dimainkan sendiri.
 Tempel link YouTube lagu rock, chart-nya dibuat dari ketukan lagu aslinya.
 
+Panggungnya sekarang pakai karakter gitaris 3D beneran (model GLB
+"Guitarist Character" dari Mint, lisensi CC0 1.0 — lihat
+`public/models/LICENSES.txt`) yang headbang ikut beat dan strum tiap
+note kena, plus highway panjang ala Guitar Hero asli: ujung papan
+jauh di atas layar, note terlihat lebih lama sebelum sampai receptor.
+Kalau WebGL/model gagal dimuat, gitaris kartun 2D lama tampil sebagai
+cadangan dan game tetap jalan.
+
 ## Jalanin (satu perintah)
 
 ```bash

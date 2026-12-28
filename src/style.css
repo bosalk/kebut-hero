@@ -307,3 +307,153 @@ h1,.btn,#score .num,#judge,#comboBurst{font-feature-settings:"kern" 1,"liga" 1,"
   #starWrap{bottom:8px;height:20px}
   #starLabel{font-size:11px}
 }
+
+/* ===== Gaya panggung kartun rock (referensi screenshot GH) =====
+   Panel skor miring kiri bawah, rock meter miring kanan bawah,
+   menu komik tebal. Highway tetap satu proyeksi, HUD tidak
+   menutupi receptor di tengah. */
+#score{
+  position:absolute;left:max(14px,2vw);right:auto;bottom:max(16px,3vh);top:auto;
+  transform:rotate(-4deg);transform-origin:left bottom;text-align:left;z-index:6;
+  background:linear-gradient(160deg,rgba(38,34,52,.94),rgba(14,12,24,.96));
+  border:4px solid #0a0812;border-radius:18px;
+  box-shadow:0 10px 0 rgba(0,0,0,.45),0 22px 44px rgba(0,0,0,.6),inset 0 0 0 2px rgba(255,215,106,.35);
+  padding:12px 20px 14px;min-width:min(300px,40vw);
+}
+#score .num{
+  display:block;font-size:clamp(30px,4.6vw,54px);font-weight:900;line-height:1;
+  color:#fff;letter-spacing:.04em;font-variant-numeric:tabular-nums;
+  text-shadow:3px 3px 0 #14100a,0 0 18px rgba(255,183,80,.35);
+  transform-origin:left center;
+}
+#comboLights{display:flex;gap:6px;margin:10px 2px 8px}
+#comboLights i{
+  width:clamp(13px,1.7vw,20px);height:clamp(13px,1.7vw,20px);border-radius:50%;
+  background:#2a2438;border:3px solid #0a0812;
+  box-shadow:inset 0 2px 4px rgba(0,0,0,.7);
+}
+#comboLights i.on{
+  background:radial-gradient(circle at 35% 32%,#fff6d8,#ffd76a 45%,#ff8c2e 80%);
+  box-shadow:0 0 12px rgba(255,170,50,.95),inset 0 0 4px rgba(255,255,255,.8);
+}
+.comboRow{display:flex;align-items:center;gap:14px;min-height:44px}
+#score .combo{display:block;font-size:clamp(15px,2vw,21px);font-weight:900;color:#ffd76a;
+  text-shadow:2px 2px 0 #14100a;transform-origin:left center;white-space:nowrap}
+#score .combo.hot{font-size:clamp(17px,2.3vw,24px)}
+#score .combo.blaze{font-size:clamp(19px,2.6vw,27px)}
+#mult{
+  margin-left:auto;font-size:clamp(34px,5vw,58px);font-weight:900;line-height:.9;
+  color:#37e08b;-webkit-text-stroke:2px #0a2a16;
+  text-shadow:3px 3px 0 #0a2a16,0 0 20px rgba(55,224,139,.55);
+  font-variant-numeric:tabular-nums;
+}
+#mult.hot{color:#b6f34d;text-shadow:3px 3px 0 #1c3405,0 0 26px rgba(182,243,77,.9)}
+
+#rockWrap{
+  position:absolute;right:max(14px,2vw);bottom:max(16px,3vh);z-index:6;
+  transform:rotate(3deg);transform-origin:right bottom;
+  display:flex;flex-direction:column;gap:10px;align-items:stretch;
+  width:min(320px,42vw);
+}
+#starWrap{
+  position:relative;right:auto;bottom:auto;width:100%;height:30px;
+  border:3px solid #0a0812;border-radius:999px;
+  background:linear-gradient(180deg,rgba(20,40,80,.92),rgba(8,18,44,.95));
+  box-shadow:0 6px 0 rgba(0,0,0,.45),0 16px 34px rgba(0,0,0,.55),inset 0 0 0 2px rgba(140,220,255,.4);
+}
+#rockMeter{
+  position:relative;height:clamp(104px,17vh,150px);
+  background:linear-gradient(160deg,rgba(38,34,52,.94),rgba(14,12,24,.96));
+  border:4px solid #0a0812;border-radius:18px;
+  box-shadow:0 10px 0 rgba(0,0,0,.45),0 22px 44px rgba(0,0,0,.6),inset 0 0 0 2px rgba(255,215,106,.3);
+  overflow:hidden;
+}
+#rockFace{
+  position:absolute;left:50%;top:8%;transform:translateX(-50%);
+  width:82%;height:118%;border-radius:50%;
+  background:
+    radial-gradient(circle at 50% 62%,rgba(255,246,200,.95) 0 9%,transparent 10%),
+    conic-gradient(from 216deg at 50% 62%,
+      #ff4757 0deg 36deg,#ff8c2e 36deg 72deg,#ffd32a 72deg 108deg,
+      #b6f34d 108deg 144deg,transparent 144deg 360deg);
+  border:4px solid #0a0812;
+  box-shadow:inset 0 0 0 3px rgba(255,255,255,.25),0 6px 18px rgba(0,0,0,.5);
+}
+#health{
+  position:absolute;left:50%;top:16%;width:7px;height:52%;
+  margin:0;border-radius:99px;background:linear-gradient(180deg,#fff,#ffd76a 55%,#ff8c2e);
+  border:2px solid #14100a;transform-origin:50% 100%;
+  transform:translateX(-50%) rotate(0deg);
+  transition:transform .25s ease;box-shadow:0 0 10px rgba(255,183,80,.8);
+}
+#rockText{
+  position:absolute;left:0;right:0;bottom:4px;text-align:center;
+  font-size:clamp(30px,4.6vw,52px);font-weight:900;letter-spacing:.06em;line-height:1;
+  color:#37e08b;-webkit-text-stroke:2px #0a2a16;
+  text-shadow:3px 3px 0 #0a2a16,0 0 22px rgba(55,224,139,.6);
+}
+#healthWrap{display:none}
+@media (max-width:900px){
+  #score{min-width:0;padding:9px 14px 10px}
+  #rockWrap{width:min(230px,40vw)}
+  #rockMeter{height:96px}
+  #starLabel{font-size:11px}
+}
+@media (max-width:620px){
+  #score{left:8px;bottom:10px}
+  #rockWrap{right:8px;bottom:10px;width:38vw}
+  #comboLights{gap:4px}
+  .comboRow{min-height:34px;gap:8px}
+}
+
+/* Menu komik: judul beroutline, tombol chunky, panel gelap tembus
+   supaya panggung graffiti tetap kelihatan di belakangnya. */
+.panel{background:radial-gradient(ellipse at 50% 34%,rgba(20,10,16,.34),rgba(8,5,10,.78) 78%)}
+h1{
+  background:linear-gradient(180deg,#fff6d8,#ffd76a 42%,#ff8c2e 72%,#ff4757);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(4px 4px 0 rgba(10,6,8,.9)) drop-shadow(0 10px 26px rgba(255,110,24,.4));
+  letter-spacing:.01em;transform:rotate(-2deg);
+}
+.btn{
+  border:4px solid #14100a;border-radius:16px;
+  box-shadow:0 7px 0 #14100a,0 18px 34px rgba(0,0,0,.55);
+  transform:rotate(-1deg);
+}
+.btn:hover{transform:rotate(-1deg) translateY(-2px) scale(1.04);box-shadow:0 9px 0 #14100a,0 22px 40px rgba(0,0,0,.55)}
+.btn:active{transform:rotate(-1deg) translateY(4px) scale(.98);box-shadow:0 2px 0 #14100a}
+.btn.alt{background:rgba(16,13,28,.88);border:3px solid rgba(255,215,106,.65);color:#ffe9a8}
+.ytBox{background:rgba(14,10,22,.82);border:3px solid rgba(255,215,106,.4);border-radius:18px;
+  box-shadow:0 8px 0 rgba(0,0,0,.45),0 20px 44px rgba(0,0,0,.55)}
+.key{border-width:3px;background:rgba(10,8,18,.78);box-shadow:0 5px 0 rgba(0,0,0,.6)}
+#judge{top:13%}
+
+/* ---------- Pause / resume ---------- */
+#pauseBtn{pointer-events:auto;position:absolute;top:14px;right:14px;z-index:12;width:52px;height:52px;border-radius:14px;
+  border:3px solid #111;background:linear-gradient(180deg,#ffd76a,#ff8c2e);color:#1a0d00;
+  font-size:19px;font-weight:900;cursor:pointer;box-shadow:0 5px 0 #111,0 10px 22px rgba(0,0,0,.5)}
+#pauseBtn:hover{filter:brightness(1.08)} #pauseBtn:active{transform:translateY(3px);box-shadow:0 2px 0 #111}
+#pauseOverlay{z-index:15;background:radial-gradient(ellipse at 50% 34%,rgba(30,8,8,.55),rgba(5,3,6,.86) 78%)}
+#pauseOverlay .pauseTitle{font-size:clamp(44px,7vw,76px);font-weight:900;letter-spacing:.02em;color:#ffd76a;
+  transform:rotate(-2deg);text-shadow:3px 3px 0 #b3231b,-2px -2px 0 #111,0 10px 30px rgba(0,0,0,.7)}
+#pauseOverlay .pauseRow{flex-wrap:wrap;justify-content:center}
+#countdown{position:absolute;inset:0;z-index:14;display:grid;place-items:center;pointer-events:none;
+  font-size:clamp(110px,22vw,240px);font-weight:900;color:#ffd76a;
+  text-shadow:5px 5px 0 #b3231b,-3px -3px 0 #111,0 18px 50px rgba(0,0,0,.8)}
+#countdown.pop{animation:countPop .6s ease both}
+@keyframes countPop{0%{transform:scale(1.7) rotate(-4deg);opacity:0}35%{transform:scale(1) rotate(-2deg);opacity:1}100%{transform:scale(.92) rotate(-2deg);opacity:.95}}
+@media (max-width:1250px){
+  #score{min-width:0;padding:9px 14px 10px;left:12px;bottom:12px}
+  #score .num{font-size:38px}
+  #mult{font-size:40px}
+  #rockWrap{width:min(240px,34vw);right:12px;bottom:12px}
+  #rockMeter{height:100px}
+  #pauseBtn{width:46px;height:46px;top:10px;right:10px}
+}
+
+/* Karakter gitaris 3D (GLB CC0) di panggung kanan atas.
+   Di atas canvas game, di bawah HUD/UI, tidak menangkap klik. */
+#guitarist3d{position:fixed;right:max(0px,1vw);top:1.5vh;width:min(35vw,540px);height:78vh;display:block;pointer-events:none;opacity:0;transition:opacity .45s ease}
+#guitarist3d.ready{opacity:1}
+@media (max-width:1100px){#guitarist3d{width:min(38vw,420px);height:72vh;right:0}}
+@media (max-width:700px){#guitarist3d{width:46vw;height:58vh;opacity:0}#guitarist3d.ready{opacity:.92}}

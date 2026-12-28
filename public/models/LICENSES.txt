@@ -1,0 +1,16 @@
+KEBUT HERO — lisensi model 3D
+==============================
+
+guitarist-character.glb
+- Model: "Guitarist Character" dari Mint free 3D model library
+- Sumber: https://mint.gg/free-3d-models/guitarist-character
+- Download: https://mint.gg/free-3d-models/download/guitarist-character.glb
+- Lisensi: CC0 1.0 Universal (public domain) — bebas dipakai,
+  diubah, dan disebar ulang, termasuk komersial, tanpa atribusi.
+  https://creativecommons.org/publicdomain/zero/1.0/
+- File: GLB binary glTF 2.0, 1.765.856 byte, 18.790 segitiga,
+  1 mesh statis tanpa rig/animasi, 3 tekstur tertanam.
+- SHA-256 file asli: ad9ddbc945c58266eeccd304d53a7bf352f118c7c794d9c3e55b9df0a728a6a4
+- Di game ini model di-auto-rig prosedural saat runtime
+  (tulang pinggul-spine-kepala) supaya bisa headbang/strum;
+  file GLB-nya sendiri tidak diubah.
