@@ -1,5 +1,8 @@
 # KEBUT HERO — Rhythm Gitar Web
 
+<img width="1919" height="1006" alt="Screenshot 2026-12-28 104949" src="https://github.com/user-attachments/assets/d25ea126-eb13-46e0-b492-0a1a10c66de5" />
+<img width="1919" height="1005" alt="Screenshot 2026-12-28 105013" src="https://github.com/user-attachments/assets/55e2ebd7-223e-4d23-b163-c9d88354af70" />
+
 Game rhythm gitar 5 lane mirip Guitar Hero, buat dimainkan sendiri.
 Tempel link YouTube lagu rock, chart-nya dibuat dari ketukan lagu aslinya.
 
