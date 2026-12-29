@@ -24,15 +24,16 @@ type Difficulty = "easy" | "medium" | "hard" | "expert";
 // di TIGA hal sekaligus — kecepatan scroll, kerapatan note, dan lebar
 // jendela timing.
 // speed = waktu tempuh note dari ujung highway ke receptor (detik).
-// Makin KECIL makin KENCANG jatuhnya:
-//   Easy 2,80 dtk (santai) · Medium 1,95 · Hard 1,15 (70% lebih cepat
-//   dari Medium, langsung terasa) · Expert 0,90 (lebih dari 2x Medium).
+// Makin KECIL makin KENCANG jatuhnya. Dulu Easy 2,80 / Medium 1,95:
+// di papan sepanjang ini note merayap hampir 2 detik di Medium,
+// terasa "delay turunnya" dibanding Guitar Hero. Sekarang:
+//   Easy 2,15 · Medium 1,45 · Hard 1,02 · Expert 0,82.
 // density = peluang/kerapatan note chart (Easy jarang, Expert rapat).
 const DIFF: Record<Difficulty, { label: string; speed: number; density: number; window: number; gapScale: number; subdiv: number }> = {
-  easy: { label: "Easy", speed: 2.8, density: 0.35, window: 0.17, gapScale: 1.7, subdiv: 2 },
-  medium: { label: "Medium", speed: 1.95, density: 0.55, window: 0.14, gapScale: 1.2, subdiv: 2 },
-  hard: { label: "Hard", speed: 1.15, density: 0.8, window: 0.115, gapScale: 0.85, subdiv: 4 },
-  expert: { label: "Expert", speed: 0.9, density: 1, window: 0.095, gapScale: 0.68, subdiv: 4 },
+  easy: { label: "Easy", speed: 2.15, density: 0.35, window: 0.17, gapScale: 1.7, subdiv: 2 },
+  medium: { label: "Medium", speed: 1.45, density: 0.55, window: 0.14, gapScale: 1.2, subdiv: 2 },
+  hard: { label: "Hard", speed: 1.02, density: 0.8, window: 0.115, gapScale: 0.85, subdiv: 4 },
+  expert: { label: "Expert", speed: 0.82, density: 1, window: 0.095, gapScale: 0.68, subdiv: 4 },
 };
 
 interface Note {
@@ -67,16 +68,16 @@ let W = 0;
 let H = 0;
 let DPR = 1;
 // ===== Render HD =====
-// Canvas dirender pada devicePixelRatio PENUH (tidak lagi dipotong di 2),
-// dan di layar DPR 1 tetap di-supersample 2x lalu diperkecil CSS —
-// tepi note, teks receptor, dan glow jadi anti-aliased halus, bukan
-// bergerigi. Satu-satunya rem: total piksel dibatasi ~16,7 juta
-// (setara 4K x2) supaya GPU laptop kentang tidak megap-megap; di
-// bawah batas itu skalanya tidak dikurangi sama sekali.
+// Canvas dirender supersample 1,5x di layar DPR 1 (dulu 2x): di
+// 1920x1080 itu 4,7 juta piksel, bukan 8,3 juta — 44% lebih ringan
+// buat Canvas 2D + layer WebGPU, tepi note/teks tetap anti-aliased
+// halus, dan FPS lebih stabil = input stick terasa nempel. Layar
+// retina tetap pakai DPR aslinya. Total piksel tetap dibatasi
+// ~16,7 juta supaya GPU laptop kentang tidak megap-megap.
 const MAX_RENDER_PIXELS = 16_700_000;
 function renderScale(): number {
   const native = window.devicePixelRatio || 1;
-  const wanted = Math.max(native, 2); // supersampling minimum 2x
+  const wanted = Math.max(native, 1.5); // supersampling minimum 1,5x
   const area = Math.max(1, window.innerWidth * window.innerHeight);
   const cap = Math.sqrt(MAX_RENDER_PIXELS / area);
   return Math.max(native, Math.min(wanted, cap));
@@ -130,9 +131,9 @@ function getBoardPattern(): CanvasPattern | null {
     return ((seed >>> 0) % 100000) / 100000;
   };
   const base = g.createLinearGradient(0, 0, S, 0);
-  base.addColorStop(0, "#6e5233");
+  base.addColorStop(0, "#17181f");
   base.addColorStop(0.5, "#93703f");
-  base.addColorStop(1, "#6e5233");
+  base.addColorStop(1, "#17181f");
   g.fillStyle = base;
   g.fillRect(0, 0, S, S);
   // Planks vertikal + serat kayu
@@ -276,6 +277,7 @@ ui.innerHTML = `
     </div>
     <p class="note" id="gpuStatus">⚡ WebGPU FX: mengecek…</p>
     <p class="note" id="padStatus">🎸 Stick belum terdeteksi — colok stick/gitar USB lalu tekan tombol apa saja.</p>
+    <p class="note" id="latencyInfo">⏱ Delay: stick dibaca tiap ~4 ms di luar render; latency audio dikoreksi otomatis pas lagu mulai.</p>
     <p class="note">Keyboard <b>A S D F G</b> (atau 1–5), klik/sentuh lane, atau stick gitar USB.
     Note panjang ditahan. <b>Esc/P</b> jeda. Note <b style="color:#57c8ff">biru berbintang ⭐</b>
     ngisi meter Star Power — kalau sudah setengah, pencet <b>Space</b> atau
@@ -339,7 +341,9 @@ ui.innerHTML = `
       <button class="btn" id="pauseResume" type="button">▶ LANJUT</button>
       <button class="btn alt" id="pauseRestart" type="button">↺ ULANG DARI AWAL</button>
       <button class="btn alt" id="pauseQuit" type="button">✕ KELUAR KE MENU</button>
+      <button class="btn alt" id="pauseLatency" type="button">⏱ KALIBRASI LATENCY</button>
     </div>
+    <p class="note" id="pauseLatencyInfo"></p>
     <p class="note">Esc / P juga bisa buat jeda dan lanjut. Habis lanjut ada hitung mundur 3-2-1 dulu.</p>
   </div>
   <div id="countdown" class="hidden">3</div>
@@ -719,20 +723,110 @@ let demoNext = 0;
 
 function ensureAudio(): AudioContext {
   if (!actx) {
-    actx = new AudioContext();
+    actx = new AudioContext({ latencyHint: "interactive" });
     master = actx.createGain();
     master.gain.value = 0.9;
     const comp = actx.createDynamicsCompressor();
     master.connect(comp).connect(actx.destination);
+    migrateSyncOffsetForAutoLatency();
+    refreshLatencyInfo();
   }
   if (actx.state === "suspended") void actx.resume();
   return actx;
 }
 
+// Latency keluar audio (detik): jeda dari actx.currentTime sampai
+// bunyi beneran keluar speaker/headphone. Dulu ini TIDAK dikoreksi:
+// note sampai garis + judgement jalan duluan, bunyinya belakangan,
+// jadi pencetan yang pas di telinga terasa telat di judgement.
+// outputLatency = total estimasi browser; fallback baseLatency.
+function audioOutputLatencySec(): number {
+  if (!actx) return 0;
+  const out = actx.outputLatency || 0;
+  const base = actx.baseLatency || 0;
+  const v = out > 0 ? out : base;
+  return Math.max(0, Math.min(0.5, v));
+}
+let lastInputAgeMs = -1; // umur timestamp pencetan terakhir pas diproses
+let lastHitErrorMs: number | null = null; // selisih pencet vs note (+ telat)
+const hitErrorHistory: number[] = []; // 20 hit terakhir buat median diagnosis
+// Jeda tampil layar: frame yang digambar sekarang baru kelihatan di
+// vsync berikutnya (~16,7 ms di 60 Hz, ~6,9 ms di 144 Hz). Dulu note
+// digambar di posisi songTime saat draw, jadi pas kelihatan di mata
+// posisinya sudah telat satu frame dari bunyi+judgement. Di Expert
+// (scroll 0,90 dtk, papan ~900 px) satu frame 60 Hz = ~23 px lewat
+// garis receptor — persis rasa "pas nyampe note-nya delay". Visual
+// sekarang digambar sejauh satu interval frame ke depan; judgement
+// dan miss tetap memakai songTime asli, tidak digeser.
+let frameIntervalMs = 16.7;
+let lastFrameStampMs = -1;
+function visualLeadMs(): number {
+  return phase === "playing" ? Math.min(25, frameIntervalMs) : 0;
+}
+function visualSongTime(): number {
+  return songTime() + visualLeadMs() / 1000;
+}
+const PAD_POLL_MS = 4;
+function latencyInfoText(): string {
+  const audioMs = actx ? Math.round(audioOutputLatencySec() * 1000) : null;
+  const parts = [
+    audioMs === null
+      ? "latency audio dikoreksi otomatis pas lagu mulai"
+      : `audio keluar ~${audioMs} ms (sudah dikoreksi otomatis)`,
+    `stick dibaca tiap ~${PAD_POLL_MS} ms di luar render`,
+    `layar ~${Math.round(visualLeadMs())} ms (satu frame) dikompensasi di visual note`,
+    `offset kalibrasi ${syncOffsetMs > 0 ? "+" : ""}${syncOffsetMs} ms` +
+      (Math.abs(syncOffsetMs) > 120 ? " (BESAR — tidak wajar, kalibrasi ulang disarankan)" : ""),
+  ];
+  if (lastInputAgeMs >= 0) parts.push(`pencetan terakhir masuk ${Math.round(lastInputAgeMs)} ms sesudah ditekan`);
+  if (lastHitErrorMs !== null) {
+    parts.push(`hit terakhir ${lastHitErrorMs >= 0 ? "+" : ""}${Math.round(lastHitErrorMs)} ms dari garis`);
+  }
+  if (hitErrorHistory.length >= 5) {
+    const sorted = [...hitErrorHistory].sort((a, b) => a - b);
+    const med = sorted[Math.floor(sorted.length / 2)]!;
+    parts.push(`median ${hitErrorHistory.length} hit terakhir ${med >= 0 ? "+" : ""}${Math.round(med)} ms (${med >= 0 ? "cenderung telat" : "cenderung kecepetan"})`);
+  }
+  return `⏱ Delay terukur: ${parts.join(" · ")}.`;
+}
+function refreshLatencyInfo(): void {
+  const el = document.getElementById("latencyInfo");
+  if (el) el.textContent = latencyInfoText();
+  const pauseEl = document.getElementById("pauseLatencyInfo");
+  if (pauseEl) pauseEl.textContent = latencyInfoText();
+}
+// Offset lama (hasil kalibrasi versi sebelumnya) sudah termasuk
+// latency audio. Sekarang latency itu dikoreksi otomatis, jadi
+// offset tersimpan dikurangi sekali sebesar latency audio supaya
+// totalnya tidak dobel. Mapping stick tidak disentuh sama sekali.
+const LATENCY_MIGRATION_KEY = "kebut-hero-auto-latency-v2";
+function migrateSyncOffsetForAutoLatency(): void {
+  try {
+    if (localStorage.getItem(LATENCY_MIGRATION_KEY)) return;
+    localStorage.setItem(LATENCY_MIGRATION_KEY, "1");
+    if (syncOffsetMs !== 0) {
+      const audioMs = Math.round(audioOutputLatencySec() * 1000 / 5) * 5;
+      if (audioMs > 0) setSyncOffsetMs(syncOffsetMs - audioMs);
+    }
+  } catch { /* storage tidak tersedia */ }
+}
+
+// Waktu lagu yang DIDENGAR pemain sekarang (bukan waktu render
+// audio): semua visual note, miss, dan judgement membaca jam ini,
+// jadi garis pukul nempel ke bunyi yang keluar.
 function songTime(): number {
   if (!actx) return 0;
   if (phase === "paused" || phase === "countdown") return pauseOffset;
-  return actx.currentTime - startAt;
+  return actx.currentTime - startAt - audioOutputLatencySec();
+}
+// Waktu lagu pada saat tombol BENERAN ditekan (timestamp event
+// keyboard/pointer atau pad.timestamp stick), bukan saat frame
+// render berikutnya memprosesnya. Inilah yang dipakai judgement.
+function songTimeAt(eventPerfMs: number): number {
+  if (phase === "paused" || phase === "countdown") return pauseOffset;
+  const ageSec = Math.max(0, Math.min(0.35, (performance.now() - eventPerfMs) / 1000));
+  lastInputAgeMs = ageSec * 1000;
+  return songTime() - ageSec;
 }
 
 function stopAudio(): void {
@@ -1015,6 +1109,18 @@ let syncOffsetMs = (() => {
 function noteTime(n: Note): number {
   return n.time + syncOffsetMs / 1000;
 }
+// Indeks note pertama dengan noteTime >= t (notes selalu urut waktu).
+// Dulu attemptLaneHit/updateGameplay/draw menyapu SEMUA note dari awal
+// lagu tiap pencetan/frame — di Expert lagu panjang itu ribuan note
+// per frame, beban yang tidak perlu di jalur paling sensitif.
+function noteLowerBound(t: number): number {
+  let lo = 0, hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (noteTime(notes[mid]!) < t) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
 
 function fftMagnitudes(re: Float32Array, im: Float32Array): void {
   const n = re.length;
@@ -1263,28 +1369,38 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     // (dipotong nanti kalau nada berikutnya masuk), bukan angka tetap.
     // Nada pendek yang energinya langsung jatuh tetap bulet.
     let hold = 0;
-    const melodic = midiMed > 0 && conf > 0.16 && fm >= fb * 0.4;
+    // Gerbang melodi dilonggarkan buat piano/vokal: nada piano rendah
+    // flux bass-nya besar (fm kalah dari fb) dan vokal di mix rapat
+    // keyakinan pitch-nya lebih rendah dari gitar distorsi.
+    const melodic = midiMed > 0 && conf > 0.12 && fm >= fb * 0.3;
     if (melodic) {
       const refE = Math.max(logE[1]![f]!, logE[1]![f + 1]!, logE[1]![Math.min(frames - 1, f + 2)]!);
       const maxFrames = Math.min(frames - 1, f + Math.round(3.2 / hopSec));
       let lastGood = f;
-      let dirty = 0;
+      let dirtyPitch = 0;
+      let dirtyEnergy = 0;
       for (let g = f + 2; g <= maxFrames; g++) {
         const m = pitchMidi[g]!;
         let pitchGood = false;
-        if (m > 0 && pitchConf[g]! > 0.1) {
+        if (m > 0 && pitchConf[g]! > 0.08) {
           const d = Math.abs(m - midiMed);
           const dClass = Math.min(d, Math.abs(d - 12), Math.abs(d - 24));
-          pitchGood = dClass < 0.85;
+          // Vibrato/slide vokal + arpeggio piano yang lewat bikin
+          // tracker sesaat pindah nada: toleransi 1,35 semitone.
+          pitchGood = dClass < 1.35;
         }
-        // Energi boleh meluruh pelan (senar/vokal), tapi kalau sudah
-        // jatuh jauh dari serangan awalnya, nadanya sudah mati.
-        const energyGood = logE[1]![g]! > refE - 1.05 && logE[1]![g]! > maxLogE - 2.6;
-        if (pitchGood && energyGood) { lastGood = g; dirty = 0; }
-        else if (++dirty > 4) break; // >~95 ms kotor berturut-turut: selesai
+        // Energi boleh meluruh jauh (piano: amplitudo tinggal ~19%
+        // serangan awal masih bunyi jelas; log10 energi -1,45).
+        // Batas lama -1,05 memotong ekor piano di ~30% amplitudo.
+        const energyGood = logE[1]![g]! > refE - 1.45 && logE[1]![g]! > maxLogE - 3.1;
+        if (pitchGood && energyGood) { lastGood = g; dirtyPitch = 0; dirtyEnergy = 0; }
+        else if (!energyGood) { if (++dirtyEnergy > 3) break; }
+        // Pitch kotor tapi energi bertahan = instrumen lain lewat di
+        // atas nada panjang (arpeggio/drum): toleransi ~185 ms.
+        else if (++dirtyPitch > 8) break;
       }
       const dur = (lastGood - f) * hopSec;
-      if (dur >= 0.32) hold = Math.min(dur, 3.2);
+      if (dur >= 0.30) hold = Math.min(dur, 3.2);
     } else if (domBand === 1 && fm > fb && fm > fh) {
       // Power chord tanpa pitch jelas: energi mid bertahan lama dan
       // tidak ada serangan mid baru yang keras = chord ditahan.
@@ -1330,9 +1446,14 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
           // snare acak, keyakinannya rendah).
           (diffClass >= 0 && diffClass < 1.8 && c.conf > 0.28 &&
             c.fm > c.dom * 0.5 && c.sc > floor);
+        // Hold panjang (>=0,6 dtk, nada vokal/piano beneran) tidak
+        // dipotong kandidat lemah di tengahnya — arpeggio piano pelan
+        // tiap 0,375 dtk dulu memotong semua hold jadi ~0,37 dtk.
+        // Frasa berikutnya yang keras tetap memotong.
+        if (prev.hold >= 0.6 && c.sc < floor * 1.7 && !c.strong) continue;
         if (!nextMelody) continue; // drum lewat: hold lanjut terus
         prev.hold = c.t - prev.t;
-        if (prev.hold < 0.32) prev.hold = 0; // ternyata pendek: bulet
+        if (prev.hold < 0.30) prev.hold = 0; // ternyata pendek: bulet
       }
       keptCands.push(c);
     }
@@ -1473,7 +1594,10 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
         // Ekor hold di-snap ke grid beat juga: nada panjang berakhir
         // tepat di ketukan, bukan di tengah-tengah subdivisi.
         const endPh = beatPhaseOf(beats, c.t + c.hold, periodSec);
-        const gridEnd = Math.round(endPh * subdiv) / subdiv;
+        // Bulatkan KE ATAS: snap terdekat bisa memangkas ekor sampai
+        // setengah subdivisi (~90 ms di lagu lambat) dan hold 0,32
+        // jatuh di bawah ambang 0,26 jadi bulet.
+        const gridEnd = Math.ceil(endPh * subdiv - 0.001) / subdiv;
         c.hold = timeOfPhase(beats, gridEnd, periodSec) - c.t;
         if (c.hold < 0.26) c.hold = 0;
       }
@@ -1551,24 +1675,44 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       }
     }
   }
-  // Rapikan ekor hold: tidak boleh nabrak note berikutnya di lane
-  // yang sama, dan sisa ekor yang kependekan jadi bulet saja.
+  // Hold menang, note kecil yang nyelip di tengahnya dibuang.
+  // Pass kandidat di atas cuma melihat kandidat sebelumnya, lalu snap
+  // grid bisa menggeser note masuk ke dalam hold dan chord bisa
+  // menggandakan hold — jadi aturan terakhir ditegakkan di sini, di
+  // note final: tidak ada note yang MULAI di dalam interval hold,
+  // lane mana pun. Pemain lagi nahan tombol; note kecil di
+  // pertengahan hold itu yang bikin chart terasa rusak. Chord yang
+  // mulai bareng hold (waktu sama) tetap boleh.
   raw.sort((a, b) => a.time - b.time || a.lane - b.lane);
-  for (let i = 0; i < raw.length; i++) {
-    const n = raw[i]!;
+  const kept: RawNote[] = [];
+  let holdStart = -Infinity;
+  let holdEnd = -Infinity;
+  for (const n of raw) {
+    if (n.time > holdStart + 0.05 && n.time < holdEnd - 0.02) continue;
+    n.hold = Math.min(Math.max(0, n.hold), 4);
+    if (n.hold > 0 && n.hold < 0.26) n.hold = 0;
+    kept.push(n);
+    if (n.hold > 0) {
+      // Chord hold mulai bareng: intervalnya gabungan ekor terpanjang.
+      if (Math.abs(n.time - holdStart) <= 0.05) holdEnd = Math.max(holdEnd, n.time + n.hold);
+      else { holdStart = n.time; holdEnd = n.time + n.hold; }
+    }
+  }
+  // Ekor hold jangan nempel/nabrak note berikutnya: beri napas 50 ms
+  // sebelum note sesudah ekor, lane mana pun.
+  for (let i = 0; i < kept.length; i++) {
+    const n = kept[i]!;
     if (n.hold <= 0) continue;
-    n.hold = Math.min(n.hold, 4);
-    for (let j = i + 1; j < raw.length; j++) {
-      const m = raw[j]!;
-      if (m.time > n.time + n.hold) break;
-      if (m.lane === n.lane && m.time > n.time + 0.05) {
-        n.hold = Math.min(n.hold, m.time - n.time - 0.05);
-        break;
-      }
+    for (let j = i + 1; j < kept.length; j++) {
+      const m = kept[j]!;
+      if (m.time <= n.time + 0.05) continue; // chord bareng
+      if (m.time >= n.time + n.hold + 0.05) break;
+      n.hold = Math.min(n.hold, m.time - n.time - 0.05);
+      break;
     }
     if (n.hold < 0.26) n.hold = 0;
   }
-  return cleanRawNotes(raw);
+  return cleanRawNotes(kept);
 }
 
 function buildAudioNotes(): Note[] {
@@ -1627,6 +1771,7 @@ function setSyncOffsetMs(ms: number, announce = false): void {
     refreshSongLabel();
   }
   if (announce) setJudge(`OFFSET ${syncOffsetMs > 0 ? "+" : ""}${syncOffsetMs} ms`, "#ffd76a");
+  refreshLatencyInfo();
 }
 
 // ---------- Mulai / jeda / selesai ----------
@@ -1699,6 +1844,7 @@ function pauseGame(): void {
   if (phase !== "playing") return;
   pauseOffset = songTime();
   phase = "paused";
+  refreshLatencyInfo();
   stopAudio();
   $("pauseOverlay").classList.remove("hidden");
   enterScreen($("pauseOverlay"));
@@ -2303,9 +2449,14 @@ function connectedGamepads(): Gamepad[] {
   return [...pads].filter((p): p is Gamepad => !!p && p.connected);
 }
 function currentGamepad(): Gamepad | null {
-  const pads = connectedGamepads();
-  if (!pads.length) return null;
-  return pads.find((p) => p.index === selectedPadIndex) ?? pads[0]!;
+  // Jalur cepat buat polling 4 ms: tanpa alokasi array/filter.
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  if (selectedPadIndex !== null) {
+    const sel = pads[selectedPadIndex];
+    if (sel && sel.connected) return sel;
+  }
+  for (const p of pads) if (p && p.connected) return p;
+  return null;
 }
 // Nilai analog input 0..1 (trigger LT/RT, axis strum, dsb).
 function padInputValue(pad: Gamepad, input: PadInput | null): number {
@@ -2313,16 +2464,21 @@ function padInputValue(pad: Gamepad, input: PadInput | null): number {
   if (input.type === "button") {
     const btn = pad.buttons[input.index];
     if (!btn) return 0;
-    return btn.pressed && btn.value === 0 ? 1 : btn.value;
+    // Trigger analog (L2/R2 preset lane): begitu browser bilang
+    // pressed, anggap sudah lewat ambang — jangan tunggu value naik.
+    return btn.pressed ? Math.max(btn.value, 0.21) : btn.value;
   }
   const v = (pad.axes[input.index] ?? 0) * input.dir;
   return Math.max(0, Math.min(1, v));
 }
-// Edge detection + hysteresis: nyala di >0.45, lepas di <=0.30,
-// supaya trigger analog responsif tapi tidak flicker di tengah.
+// Edge detection + hysteresis: nyala di >0.20, lepas di <=0.12.
+// Ambang lama 0.45 bikin trigger analog (L2/R2) harus ditekan
+// hampir setengah jalan dulu baru kebaca — itu delay fisik yang
+// kerasa. 0.20 cukup di atas noise istirahat trigger, hysteresis
+// 0.12 mencegah flicker pas dilepas pelan.
 function padInputDownHyst(pad: Gamepad, input: PadInput | null, prev: boolean): boolean {
   const v = padInputValue(pad, input);
-  return prev ? v > 0.3 : v > 0.45;
+  return prev ? v > 0.12 : v > 0.2;
 }
 function refreshPadStatus(): void {
   $("padStatus").textContent = detectedPadName
@@ -2528,18 +2684,22 @@ function missPenalty(): void {
   updateHud();
 }
 
-function attemptLaneHit(lane: number): boolean {
-  const t = songTime();
+function attemptLaneHit(lane: number, atSongTime = songTime()): boolean {
+  const t = atSongTime;
   const win = DIFF[difficulty].window;
   let best: Note | null = null;
   let bestDiff = Infinity;
-  for (const n of notes) {
+  for (let i = noteLowerBound(t - win); i < notes.length; i++) {
+    const n = notes[i]!;
+    if (noteTime(n) - t > win) break;
     if (n.lane !== lane || n.hit || n.missed) continue;
     const d = Math.abs(noteTime(n) - t);
     if (d < bestDiff) { bestDiff = d; best = n; }
-    if (noteTime(n) - t > win) break;
   }
   if (!best || bestDiff > win) return false;
+  lastHitErrorMs = (t - noteTime(best)) * 1000;
+  hitErrorHistory.push(lastHitErrorMs);
+  if (hitErrorHistory.length > 20) hitErrorHistory.shift();
   best.hit = true;
   if (best.hold > 0) best.holding = true;
   combo++;
@@ -2566,16 +2726,16 @@ function attemptLaneHit(lane: number): boolean {
   return true;
 }
 
-function pressLane(lane: number, viaPad = false): void {
+function pressLane(lane: number, viaPad = false, eventPerfMs = performance.now()): void {
   laneDown[lane] = true;
   laneFlash[lane] = performance.now();
   if (phase !== "playing") return;
   // Stick mode wajib-strum: fret cuma memilih lane, pukulan dari strum.
   if (viaPad && padMapping.requireStrum && (padMapping.strumUp || padMapping.strumDown)) return;
-  if (!attemptLaneHit(lane)) missPenalty();
+  if (!attemptLaneHit(lane, songTimeAt(eventPerfMs))) missPenalty();
 }
 
-function strumHit(): void {
+function strumHit(eventPerfMs = performance.now()): void {
   if (phase !== "playing") return;
   const held = laneDown.map((d, i) => (d ? i : -1)).filter((i) => i >= 0);
   for (const lane of held) laneFlash[lane] = performance.now();
@@ -2584,7 +2744,8 @@ function strumHit(): void {
     missPenalty();
     return;
   }
-  const anyHit = held.map((lane) => attemptLaneHit(lane)).some(Boolean);
+  const t = songTimeAt(eventPerfMs);
+  const anyHit = held.map((lane) => attemptLaneHit(lane, t)).some(Boolean);
   if (!anyHit) missPenalty();
 }
 
@@ -2641,8 +2802,15 @@ function updateGameplay(): void {
     updateHud();
   }
   const win = DIFF[difficulty].window;
-  for (const n of notes) {
-    if (!n.hit && !n.missed && t - noteTime(n) > win) {
+  // Cuma note di sekitar sekarang: hold terpanjang 4 dtk ke belakang,
+  // note masa depan belum bisa miss/holding.
+  for (let i = noteLowerBound(t - 4.5); i < notes.length; i++) {
+    const n = notes[i]!;
+    if (noteTime(n) > t + 0.01 && !n.holding) break;
+    // Grace 70 ms sebelum cap MISS: pencetan stick yang timestamp-nya
+    // masih di dalam window tapi baru terproses sesudah frame berat
+    // tetap dinilai dari waktu pencetnya, bukan kalah oleh proses.
+    if (!n.hit && !n.missed && t - noteTime(n) > win + 0.07) {
       n.missed = true;
       counts.miss++;
       guitaristMissAt = performance.now();
@@ -2681,7 +2849,7 @@ function updateGameplay(): void {
 // ---------- Gambar ----------
 // Satu sumber koordinat: getHighwayBounds(p) & getLaneCenter(lane, p).
 // p = 0 jauh (atas), 1 = garis pukul receptor, >1 lewat receptor.
-// Panggung 3D: lebar atas 54% bawah + kurva perspektif pow 1,38 — note
+// Panggung 3D: lebar atas 54% bawah + kurva perspektif pow 1,15 — note
 // di jauh rapat & lambat, mendekat melebar & cepat, terasa dalam seperti
 // KEBUT GANG, tapi tanpa garis jalan bergerak yang bikin mabok. Semua
 // elemen (pagar, garis lane, garis beat, note, ekor hold, receptor)
@@ -2694,13 +2862,18 @@ function highwayGeom(): { topY: number; hitY: number; topW: number; botW: number
   // jauh lebih lama sebelum sampai receptor. Receptor tetap dekat
   // bawah; satu proyeksi persp() yang sama buat semua elemen. Satu proyeksi yang sama
   // buat lane/note/fret/receptor, jadi tidak bikin pusing.
-  const botW = (W < 820 ? W * 0.94 : Math.min(W * 0.58, 940)) * camZoom;
+  const botW = (W < 820 ? W * 0.94 : Math.min(W * 0.46, 780)) * camZoom;
   const receptorR = Math.min((botW / LANES) * 0.4, 52);
-  const hitY = Math.min(H * 0.885, H - receptorR - 26);
-  return { topY: Math.max(34, H * 0.045), hitY, topW: botW * 0.34, botW, cx: W / 2 + camX };
+  const hitY = Math.min(H * 0.90, H - receptorR - 18);
+  return { topY: H * 0.45, hitY, topW: botW * 0.22, botW, cx: W / 2 + camX };
 }
 function persp(p: number): number {
-  return p <= 1 ? Math.pow(Math.max(0, p), 1.38) : 1 + (p - 1) * 1.38;
+  // Eksponen 1,15 (dulu 1,38): kurva lama bikin note cuma menempuh
+  // 15% papan di 25% waktu pertama dan 38% di separuh waktu, lalu
+  // ngebut 33% papan di seperempat terakhir — merayap di atas,
+  // kaget di bawah, terasa delay. Sekarang 20% / 45% / 72%:
+  // gerak tegas merata ala Guitar Hero, tetap ada rasa dalamnya.
+  return p <= 1 ? Math.pow(Math.max(0, p), 2.2) : 1 + (p - 1) * 2.2;
 }
 // Gelapkan/terangkan warna hex buat sisi & muka puck 3D.
 function shade(hex: string, f: number): string {
@@ -2725,7 +2898,69 @@ function getLaneCenter(lane: number, p: number): { x: number; y: number; laneW: 
   return { x: b.left + laneW * (lane + 0.5), y: b.y, laneW };
 }
 
-// ---------- Panggung kartun rock (gaya referensi screenshot) ----------
+// ---------- Panggung konser gelap ----------
+// Elemen kartun lama (speaker clipart, api KEBUT!, bintang, zigzag,
+// gitaris) dimatikan: background sekarang panggung gelap navy/charcoal
+// + spotlight lembut. Taruh file public/bg-stage.jpg untuk memakai
+// gambar panggung sendiri (cover, digelapkan overlay).
+const SHOW_CLIPART_STAGE = false;
+const SHOW_GUITARIST = false;
+const bgStageImg = new Image();
+let bgStageReady = false;
+bgStageImg.onload = () => { bgStageReady = true; stageCacheKey = ""; };
+bgStageImg.src = "bg-stage.jpg";
+function drawDarkStageWall(c: CanvasRenderingContext2D, beatPulse: number): void {
+  const wall = c.createLinearGradient(0, 0, 0, H);
+  if (starActive) { wall.addColorStop(0, "#0a1c3a"); wall.addColorStop(0.55, "#071226"); wall.addColorStop(1, "#03060f"); }
+  else if (encoreActive) { wall.addColorStop(0, "#24101e"); wall.addColorStop(0.55, "#160a14"); wall.addColorStop(1, "#070408"); }
+  else { wall.addColorStop(0, "#10182b"); wall.addColorStop(0.55, "#0b0f1c"); wall.addColorStop(1, "#05070d"); }
+  c.fillStyle = wall;
+  c.fillRect(-16, -16, W + 32, H + 32);
+  if (bgStageReady && bgStageImg.naturalWidth > 0) {
+    const scale = Math.max(W / bgStageImg.naturalWidth, H / bgStageImg.naturalHeight);
+    const dw = bgStageImg.naturalWidth * scale, dh = bgStageImg.naturalHeight * scale;
+    c.drawImage(bgStageImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    c.fillStyle = "rgba(5,8,16,0.55)";
+    c.fillRect(0, 0, W, H);
+  }
+  // Spotlight lembut: kerucut cahaya samar dari atas + genangan di lantai
+  c.save();
+  c.globalCompositeOperation = "lighter";
+  for (const fx of [0.22, 0.5, 0.78]) {
+    const x = W * fx;
+    const cone = c.createLinearGradient(0, 0, 0, H * 0.92);
+    const a = 0.05 + 0.025 * beatPulse;
+    cone.addColorStop(0, starActive ? `rgba(120,200,255,${a + 0.03})` : `rgba(255,214,150,${a})`);
+    cone.addColorStop(1, "rgba(255,214,150,0)");
+    c.beginPath();
+    c.moveTo(x - W * 0.012, -10);
+    c.lineTo(x + W * 0.012, -10);
+    c.lineTo(x + W * 0.13, H * 0.92);
+    c.lineTo(x - W * 0.13, H * 0.92);
+    c.closePath();
+    c.fillStyle = cone;
+    c.fill();
+    const pool = c.createRadialGradient(x, H * 0.9, 4, x, H * 0.9, W * 0.14);
+    pool.addColorStop(0, `rgba(255,220,170,${0.06 + 0.03 * beatPulse})`);
+    pool.addColorStop(1, "rgba(255,220,170,0)");
+    c.fillStyle = pool;
+    c.fillRect(x - W * 0.14, H * 0.78, W * 0.28, H * 0.24);
+  }
+  c.restore();
+  // Lantai panggung gelap + vignette tepi
+  const floor = c.createLinearGradient(0, H * 0.8, 0, H);
+  floor.addColorStop(0, "rgba(0,0,0,0)");
+  floor.addColorStop(1, "rgba(0,0,0,0.72)");
+  c.fillStyle = floor;
+  c.fillRect(0, H * 0.8, W, H * 0.2);
+  const vig = c.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.5, Math.max(W, H) * 0.75);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,0,0,0.5)");
+  c.fillStyle = vig;
+  c.fillRect(0, 0, W, H);
+}
+
+// ---------- Panggung kartun rock (lama, dimatikan) ----------
 // Dinding graffiti merah-hijau, tumpukan speaker besar di kiri, gitaris
 // kartun original besar di kanan atas. Semua prosedural, gerakan
 // terkendali mengikuti beat/kombo — highway tetap satu proyeksi.
@@ -3333,12 +3568,12 @@ function drawGraffitiStage(now: number, beatPulse: number): void {
     stageCache.height = Math.max(2, Math.round(H * DPR));
     const g = stageCache.getContext("2d")!;
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    drawStageWall(g, beatPulse);
-    drawSpeakerStack(now, 0.5, g);
+    if (SHOW_CLIPART_STAGE) { drawStageWall(g, beatPulse); drawSpeakerStack(now, 0.5, g); }
+    else drawDarkStageWall(g, beatPulse);
     stageCacheKey = key;
   }
   ctx.drawImage(stageCache, 0, 0, W, H);
-  if (!guitarist3d.ready) drawHeroGuitarist(now, beatPulse);
+  if (SHOW_GUITARIST && !guitarist3d.ready) drawHeroGuitarist(now, beatPulse);
 
   // Penonton siluet bawah, bobbing lambat (di belakang highway)
   ctx.fillStyle = "rgba(8,5,10,0.94)";
@@ -3372,7 +3607,7 @@ function draw(now: number): void {
   // lambat) supaya terasa hidup tanpa bikin pusing/mabok.
   const beatPulse = reducedMotion ? 0.35
     : phase === "playing" || phase === "paused"
-      ? Math.pow(1 - (((beatPhaseAt(songTime() - syncOffsetMs / 1000) % 1) + 1) % 1), 2)
+      ? Math.pow(1 - (((beatPhaseAt(visualSongTime() - syncOffsetMs / 1000) % 1) + 1) % 1), 2)
       : 0.5 + 0.5 * Math.sin(now / 2600);
   // Kamera: geser ke lane terakhir + napas pelan, zoom tipis ikut kombo.
   if (reducedMotion || phase !== "playing") {
@@ -3411,6 +3646,8 @@ function draw(now: number): void {
   // Panggung kartun rock: dinding graffiti, speaker kiri, gitaris
   // besar kanan, penonton bawah — highway digambar di atasnya.
   drawGraffitiStage(now, beatPulse);
+  const t = phase === "menu" || phase === "over" ? -10 : visualSongTime();
+  const approach = DIFF[difficulty].speed;
 
   // Papan highway ala Guitar Hero: permukaan ebony gelap bertekstur,
   // strip lane berwarna samar, garis pemisah + senar lane jelas, fret
@@ -3434,21 +3671,28 @@ function draw(now: number): void {
     ctx.fillStyle = wallGrad;
     ctx.fill();
   }
-  // Glow luar papan (bayangan amber lembut di sekeliling tepi)
-  ctx.save();
+  // Glow luar papan: stroke tebal transparan berlapis, BUKAN shadowBlur.
+  // shadowBlur di path sebesar papan + supersample 1,5x adalah operasi
+  // Canvas 2D termahal di frame ini (blur software per piksel) dan di
+  // Expert frame drop-nya langsung terasa sebagai note telat sampai.
+  for (const [wMul, alpha] of [[3.2, 0.05], [2.1, 0.08], [1.25, 0.12]] as const) {
+    highwayPath();
+    ctx.strokeStyle = starActive
+      ? `rgba(87,200,255,${alpha * (1 + beatPulse)})`
+      : `rgba(255,166,66,${alpha * (0.7 + railGlow)})`;
+    ctx.lineWidth = (14 + railGlow * 12) * wMul;
+    ctx.stroke();
+  }
   highwayPath();
-  ctx.shadowColor = starActive ? `rgba(87,200,255,${0.55 + 0.3 * beatPulse})` : `rgba(255,166,66,${0.28 + railGlow * 0.4})`;
-  ctx.shadowBlur = (26 + railGlow * 22) * Math.min(DPR, 2); // glow diskalakan resolusi render, tetap halus di HD
   ctx.fillStyle = "#0b0c10";
   ctx.fill();
-  ctx.restore();
   highwayPath();
   const surf = ctx.createLinearGradient(top.left, 0, top.right, 0);
-  surf.addColorStop(0, "#4a3520");
-  surf.addColorStop(0.28, "#6e5233");
-  surf.addColorStop(0.5, "#85643c");
-  surf.addColorStop(0.72, "#6e5233");
-  surf.addColorStop(1, "#4a3520");
+  surf.addColorStop(0, "#101116");
+  surf.addColorStop(0.28, "#17181f");
+  surf.addColorStop(0.5, "#1c1d26");
+  surf.addColorStop(0.72, "#17181f");
+  surf.addColorStop(1, "#101116");
   ctx.fillStyle = surf;
   ctx.fill();
   // Lapisan tekstur HD 2048 di atas permukaan (pattern supersample 4x).
@@ -3456,7 +3700,7 @@ function draw(now: number): void {
   if (texPattern) {
     highwayPath();
     ctx.save();
-    ctx.globalAlpha = 0.96;
+    ctx.globalAlpha = 0; // papan datar matte: graffiti papan dimatikan
     ctx.fillStyle = texPattern;
     ctx.fill();
     ctx.restore();
@@ -3498,9 +3742,11 @@ function draw(now: number): void {
       : `rgba(255,${Math.round(236 - railGlow * 56)},${Math.round(204 - railGlow * 104)},${0.72 + railGlow * 0.28})`;
     ctx.lineWidth = 1.9 + railGlow * 1.2;
     ctx.stroke();
-    // Stud rel: titik lampu diam mengikuti perspektif papan.
-    for (let i = 0; i < 7; i++) {
-      const pStud = 0.08 + i * 0.145;
+    // Stud rel BERGERAK ke pemain secepat note (dp/dt = 1/approach,
+    // sama persis gerak note) ala Guitar Hero 2: papan terasa jalan.
+    for (let i = 0; i < 9; i++) {
+      const pStud = reducedMotion ? 0.08 + i * 0.115 : (((i / 9 + t / approach) % 1) + 1) % 1 * 1.1 - 0.05;
+      if (pStud < 0.01 || pStud > 1.05) continue;
       const bs = getHighwayBounds(pStud);
       const sx = (side < 0 ? bs.left : bs.right) + side * 4;
       const sr = 1.6 + pStud * 2.4;
@@ -3516,24 +3762,6 @@ function draw(now: number): void {
       ctx.fill();
     }
   }
-  // Nut di ujung atas papan (seperti nut gitar): palang terang tempat
-  // note lahir, dengan bayangan tipis di bawahnya.
-  {
-    const nutGrad = ctx.createLinearGradient(0, top.y - 5, 0, top.y + 6);
-    nutGrad.addColorStop(0, "#e8e2d2");
-    nutGrad.addColorStop(0.45, "#b9b2a0");
-    nutGrad.addColorStop(1, "#6e685a");
-    ctx.fillStyle = nutGrad;
-    ctx.fillRect(top.left - 6, top.y - 4, top.width + 12, 7);
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.fillRect(top.left - 6, top.y + 3, top.width + 12, 3);
-    ctx.fillStyle = "rgba(255,255,255,0.5)";
-    ctx.fillRect(top.left - 6, top.y - 4, top.width + 12, 1.4);
-  }
-
-  const t = phase === "menu" || phase === "over" ? -10 : songTime(); // paused/countdown: songTime beku
-  const approach = DIFF[difficulty].speed;
-
   ctx.save();
   highwayPath();
   ctx.clip(); // garis beat, kilat lane, note terpotong tepi pagar
@@ -3551,9 +3779,9 @@ function draw(now: number): void {
     ctx.lineTo(b.x - b.laneW / 2, b.y);
     ctx.closePath();
     const strip = ctx.createLinearGradient(0, a.y, 0, b.y);
-    strip.addColorStop(0, LANE_COLORS[lane] + "14");
-    strip.addColorStop(0.55, LANE_COLORS[lane] + "22");
-    strip.addColorStop(1, LANE_COLORS[lane] + "38");
+    strip.addColorStop(0, LANE_COLORS[lane] + "05");
+    strip.addColorStop(0.55, LANE_COLORS[lane] + "08");
+    strip.addColorStop(1, LANE_COLORS[lane] + "0e");
     ctx.fillStyle = strip;
     ctx.fill();
     if (lane % 2 === 0) {
@@ -3561,19 +3789,27 @@ function draw(now: number): void {
       ctx.fill();
     }
   }
+  // Gerak papan ala referensi Guitar Hero: permukaan matte gelap
+  // polos bersih, TIDAK ada pita/bintik tekstur bergerak. Papan
+  // terasa jalan hanya dari beat-line/fret putih tipis yang
+  // meluncur secepat note (di bawah) + stud lampu rel samping.
   // Serat perspektif sangat halus di atas tekstur HD: 160 garis alpha
   // rendah mengikuti arah papan (statis, tidak bergerak/berkedip) —
   // memberi arah kedalaman tanpa pola kasar yang bikin pusing.
-  for (let i = 0; i < 160; i++) {
-    const frac = (i + 0.5) / 160;
+  {
     const a = getHighwayBounds(0);
     const b = getHighwayBounds(1.04);
-    ctx.beginPath();
-    ctx.moveTo(a.left + a.width * frac, a.y);
-    ctx.lineTo(b.left + b.width * frac, b.y);
-    ctx.strokeStyle = i % 2 ? "rgba(255,255,255,0.012)" : "rgba(0,0,0,0.035)";
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
+    for (const parity of [0, 1]) {
+      ctx.beginPath();
+      for (let i = parity; i < 160; i += 2) {
+        const frac = (i + 0.5) / 160;
+        ctx.moveTo(a.left + a.width * frac, a.y);
+        ctx.lineTo(b.left + b.width * frac, b.y);
+      }
+      ctx.strokeStyle = parity ? "rgba(255,255,255,0.004)" : "rgba(0,0,0,0.012)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
   }
   // Kilau satin statis miring di tengah papan (seperti pantulan lampu
   // panggung di permukaan premium), sangat samar.
@@ -3582,7 +3818,7 @@ function draw(now: number): void {
     const b = getHighwayBounds(1.04);
     const sheen = ctx.createLinearGradient(a.left, 0, a.right, 0);
     sheen.addColorStop(0.32, "rgba(255,255,255,0)");
-    sheen.addColorStop(0.5, "rgba(255,240,214,0.055)");
+    sheen.addColorStop(0.5, "rgba(255,240,214,0.025)");
     sheen.addColorStop(0.68, "rgba(255,255,255,0)");
     ctx.beginPath();
     ctx.moveTo(a.left, a.y); ctx.lineTo(a.right, a.y);
@@ -3602,7 +3838,7 @@ function draw(now: number): void {
       const bf = getHighwayBounds(p);
       const fadeTop = Math.min(1, Math.max(0, p / 0.16));
       const fadeBot = p > 1 ? Math.max(0, 1 - (p - 1) / 0.06) : 1;
-      const alpha = (measure ? 0.34 : 0.15) * fadeTop * fadeBot * alphaMul;
+      const alpha = (measure ? 0.42 : 0.22) * fadeTop * fadeBot * alphaMul;
       if (alpha <= 0.004) return;
       const wBar = (measure ? 2.6 : 1.4) * (0.55 + p * 0.75);
       ctx.beginPath();
@@ -3748,8 +3984,8 @@ function draw(now: number): void {
     const cx = bi.left + bi.width / 2;
     const r = Math.max(3, bi.width * 0.02);
     const pearl = ctx.createRadialGradient(cx - r * 0.3, bi.y - r * 0.3, r * 0.1, cx, bi.y, r * 1.4);
-    pearl.addColorStop(0, "rgba(255,252,244,0.62)");
-    pearl.addColorStop(0.6, "rgba(226,216,196,0.4)");
+    pearl.addColorStop(0, "rgba(255,252,244,0.22)");
+    pearl.addColorStop(0.6, "rgba(226,216,196,0.14)");
     pearl.addColorStop(1, "rgba(190,178,152,0.22)");
     ctx.fillStyle = pearl;
     if (kind === "double") {
@@ -3771,16 +4007,22 @@ function draw(now: number): void {
       ctx.stroke();
     }
   }
-  // Ekor hold + note puck gepeng (jauh dulu), fade sesudah receptor
-  const visible = notes.filter((n) => {
-    const dt = noteTime(n) - t;
-    return dt < approach && dt > -Math.max(0.3, n.hold + 0.15);
-  }).sort((a, b) => b.time - a.time);
-  for (const n of visible) {
+  // Ekor hold + note puck bulat (jauh dulu), fade sesudah receptor
+  // Note terlihat: slice jendela waktu saja (tanpa filter+sort semua
+  // note tiap frame), digambar jauh-dulu = urutan waktu terbalik.
+  const visStart = noteLowerBound(t - 4.15);
+  const visEnd = noteLowerBound(t + approach);
+  for (let vi = visEnd - 1; vi >= visStart; vi--) {
+    const n = notes[vi]!;
+    const dtv = noteTime(n) - t;
+    if (dtv <= -Math.max(0.3, n.hold + 0.15)) continue;
     const p = 1 - (noteTime(n) - t) / approach;
     const c = getLaneCenter(n.lane, p);
-    const rx = Math.max(1, Math.min(c.laneW * 0.4, 56));
-    const ry = Math.max(0.6, rx * 0.44);
+    const rx = Math.max(1, Math.min(c.laneW * 0.38, 50));
+    // Rasio tinggi/lebar 0,95 konsisten atas-bawah: note terbaca bulat
+    // tegak, tidak gepeng seperti koin rebah yang bikin pusing, dan
+    // pas masuk ring receptor (rasio 0,95) saat sampai garis pukul.
+    const ry = Math.max(0.6, rx * 0.45);
     const fade = n.holding ? 1 : p > 1 ? Math.max(0, 1 - (p - 1) / 0.07) : 1; // ekor hold tetap menyala walau kepala note sudah lewat receptor
     if (fade <= 0) continue;
     const noteColor = starActive ? "#45c8ff" : n.star ? "#2e9bff" : LANE_COLORS[n.lane]!;
@@ -3851,9 +4093,16 @@ function draw(now: number): void {
     if ((n.hit && n.hold === 0) || (n.hit && n.holdDone) || (n.holding && p > 1.03)) { ctx.globalAlpha = 1; continue; }
     // Puck tebal 3D: bayangan di papan, dinding sisi gelap, muka atas
     // gradasi terang, inti putih. Ketebalan ikut skala perspektif.
-    const thick = Math.max(2.5, ry * 0.62);
+    const thick = Math.max(2, rx * 0.16);
+    if (!n.missed) {
+      // Glow tipis sewarna note di papan (depth, bukan flat oval)
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y + thick * 0.6, Math.max(0.1, rx * 1.22), Math.max(0.1, ry * 1.35), 0, 0, Math.PI * 2);
+      ctx.fillStyle = noteColor + "2e";
+      ctx.fill();
+    }
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y + thick + ry * 0.55, Math.max(0.1, rx * 1.04), Math.max(0.1, ry * 0.8), 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x, c.y + thick + ry * 0.55, Math.max(0.1, rx * 1.04), Math.max(0.1, ry * 0.92), 0, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(0,0,0,0.45)";
     ctx.fill();
     // Dinding sisi puck
@@ -3883,6 +4132,16 @@ function draw(now: number): void {
     ctx.strokeStyle = "rgba(255,255,255,0.85)";
     ctx.lineWidth = Math.max(1.2, rx * 0.055);
     ctx.stroke();
+    // Rim terang atas + specular kecil: puck terasa timbul
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y - ry * 0.08, Math.max(0.1, rx * 0.9), Math.max(0.1, ry * 0.82), 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.lineWidth = Math.max(1, rx * 0.045);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(c.x - rx * 0.34, c.y - ry * 0.42, Math.max(0.1, rx * 0.22), Math.max(0.1, ry * 0.2), -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fill();
     if (n.solo && !n.missed) {
       // Cincin emas: ini note bagian SOLO.
       ctx.beginPath();
@@ -3899,7 +4158,7 @@ function draw(now: number): void {
         const ang = -Math.PI / 2 + (i * Math.PI) / 5;
         const rad = i % 2 === 0 ? sr : sr * 0.45;
         const px = c.x + Math.cos(ang) * rad;
-        const py = c.y + Math.sin(ang) * rad * 0.62;
+        const py = c.y + Math.sin(ang) * rad * 0.95;
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       ctx.closePath();
@@ -3915,6 +4174,25 @@ function draw(now: number): void {
   }
   ctx.restore();
 
+
+  // Fade-out 20% teratas highway: papan menyatu ke latar gelap,
+  // bukan terpotong garis putih lurus di horizon.
+  {
+    const fadeH = (bot.y - top.y) * 0.2;
+    const fadeGrad = ctx.createLinearGradient(0, top.y - 2, 0, top.y + fadeH);
+    fadeGrad.addColorStop(0, "rgba(8,11,20,0.98)");
+    fadeGrad.addColorStop(0.55, "rgba(8,11,20,0.72)");
+    fadeGrad.addColorStop(1, "rgba(8,11,20,0)");
+    ctx.beginPath();
+    ctx.moveTo(top.left - 22, top.y - 4);
+    ctx.lineTo(top.right + 22, top.y - 4);
+    const fb = getHighwayBounds(0.2);
+    ctx.lineTo(fb.right + 22, top.y + fadeH);
+    ctx.lineTo(fb.left - 22, top.y + fadeH);
+    ctx.closePath();
+    ctx.fillStyle = fadeGrad;
+    ctx.fill();
+  }
   // Receptor terbakar: lidah api di belakang tombol saat hold ditahan,
   // sesaat sesudah hit, dan kecil terus-menerus di kombo tinggi (>=30).
   // Posisi statis, cuma ujung lidahnya bergoyang pelan — tidak pusing.
@@ -3978,8 +4256,8 @@ function draw(now: number): void {
     const punch = hitAge < 520
       ? Math.exp(-hitAge / 120) * Math.cos(hitAge / 52) : 0;
     const glow = hitAge < 700 ? 1 - hitAge / 700 : 0; // receptor menyala 700ms sesudah kena
-    const rx = rxBase * (1 + 0.34 * punch);
-    const ry = Math.max(2, rxBase * 0.62 * (1 - 0.26 * punch));
+    const rx = rxBase * (1 + 0.16 * punch);
+    const ry = Math.max(2, rxBase * 0.45 * (1 - 0.12 * punch));
     // Alas receptor tebal: bayangan + dinding sisi, tombol terasa fisik.
     ctx.beginPath();
     ctx.ellipse(c.x, c.y + ry * 0.72, Math.max(0.1, rx), Math.max(0.1, ry * 0.82), 0, 0, Math.PI * 2);
@@ -3999,7 +4277,7 @@ function draw(now: number): void {
       halo.addColorStop(0.32, LANE_COLORS[lane]!);
       halo.addColorStop(1, "rgba(255,140,46,0)");
       ctx.beginPath();
-      ctx.ellipse(c.x, c.y, Math.max(0.1, haloR), Math.max(0.1, haloR * 0.68), 0, 0, Math.PI * 2);
+      ctx.ellipse(c.x, c.y, Math.max(0.1, haloR), Math.max(0.1, haloR * 0.45), 0, 0, Math.PI * 2);
       ctx.fillStyle = halo;
       ctx.globalAlpha = 0.85 * glow;
       ctx.fill();
@@ -4007,7 +4285,17 @@ function draw(now: number): void {
     }
     ctx.beginPath();
     ctx.ellipse(c.x, c.y, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, Math.PI * 2);
-    ctx.fillStyle = down || glow > 0.12 ? LANE_COLORS[lane]! : "#14141a";
+    const recFace = ctx.createRadialGradient(c.x - rx * 0.3, c.y - ry * 0.55, rx * 0.12, c.x, c.y, rx * 1.15);
+    if (down || glow > 0.12) {
+      recFace.addColorStop(0, shade(LANE_COLORS[lane]!, 1.5));
+      recFace.addColorStop(0.55, LANE_COLORS[lane]!);
+      recFace.addColorStop(1, shade(LANE_COLORS[lane]!, 0.68));
+    } else {
+      recFace.addColorStop(0, "#26262f");
+      recFace.addColorStop(0.6, "#14141a");
+      recFace.addColorStop(1, "#0a0a0f");
+    }
+    ctx.fillStyle = recFace;
     ctx.fill();
     if (glow > 0.35) {
       // Inti putih panas sesaat sesudah kena.
@@ -4019,6 +4307,16 @@ function draw(now: number): void {
     ctx.strokeStyle = glow > 0.15 ? "#ffffff" : LANE_COLORS[lane]!;
     ctx.lineWidth = 3 + 4 * glow;
     ctx.stroke();
+    // Rim + inner highlight tombol
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y - ry * 0.1, Math.max(0.1, rx * 0.88), Math.max(0.1, ry * 0.8), 0, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(c.x - rx * 0.34, c.y - ry * 0.44, Math.max(0.1, rx * 0.2), Math.max(0.1, ry * 0.18), -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    ctx.fill();
     ctx.fillStyle = down || glow > 0.12 ? "#101016" : "#fff";
     ctx.font = `900 ${Math.round(Math.min(24, rxBase * 0.72 * (1 + 0.18 * Math.max(0, punch))))}px Inter, system-ui, sans-serif`;
     ctx.textAlign = "center";
@@ -4042,7 +4340,7 @@ function draw(now: number): void {
     g.addColorStop(0.35, f.color);
     g.addColorStop(1, "rgba(255,140,46,0)");
     ctx.beginPath();
-    ctx.ellipse(f.x, f.y, Math.max(0.1, r), Math.max(0.1, r * 0.66), 0, 0, Math.PI * 2);
+    ctx.ellipse(f.x, f.y, Math.max(0.1, r), Math.max(0.1, r * 0.45), 0, 0, Math.PI * 2);
     ctx.fillStyle = g;
     ctx.globalAlpha = 0.95 * (1 - k) * (1 - k);
     ctx.fill();
@@ -4055,7 +4353,7 @@ function draw(now: number): void {
     const ease = 1 - Math.pow(1 - k, 3); // meledak cepat lalu melambat
     const rx = 12 + (s.maxR - 12) * ease;
     ctx.beginPath();
-    ctx.ellipse(s.x, s.y, Math.max(0.1, rx), Math.max(0.1, rx * 0.62), 0, 0, Math.PI * 2);
+    ctx.ellipse(s.x, s.y, Math.max(0.1, rx), Math.max(0.1, rx * 0.95), 0, 0, Math.PI * 2);
     ctx.strokeStyle = s.color;
     ctx.globalAlpha = 0.95 * (1 - k);
     ctx.lineWidth = 8 * (1 - k) + 1.2;
@@ -4069,8 +4367,8 @@ function draw(now: number): void {
   for (const g of hitGhosts) {
     const k = (now - g.born) / 380;
     const c = getLaneCenter(g.lane, 1);
-    const rx = Math.min(c.laneW * 0.4, 56) * (1 + k * 1.15);
-    const ry = rx * 0.44;
+    const rx = Math.min(c.laneW * 0.4, 54) * (1 + k * 1.15);
+    const ry = rx * 0.6;
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.beginPath();
@@ -4348,7 +4646,7 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "Escape") { closeLatency(); return; }
     if (e.code === "Space" || KEY_TO_LANE[e.code] !== undefined) {
       e.preventDefault();
-      latencyTap();
+      latencyTap(e.timeStamp);
     }
     return;
   }
@@ -4371,7 +4669,7 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "BracketRight") { setSyncOffsetMs(syncOffsetMs + 50, true); return; }
   }
   if ((e.code === "ShiftRight" || e.code === "Enter") && phase === "playing" &&
-      laneDown.some(Boolean)) { strumHit(); return; }
+      laneDown.some(Boolean)) { strumHit(e.timeStamp); return; }
   if (e.code === "Escape" || e.code === "KeyP") {
     if (phase === "playing" || phase === "countdown") pauseGame();
     else if (phase === "paused") resumeGame();
@@ -4381,7 +4679,7 @@ window.addEventListener("keydown", (e) => {
   if (lane !== undefined) {
     e.preventDefault();
     laneKeyDown[lane] = true;
-    pressLane(lane);
+    pressLane(lane, false, e.timeStamp);
   }
 });
 window.addEventListener("keyup", (e) => {
@@ -4403,7 +4701,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (latencyOpen) return;
   const lane = laneFromPoint(e.clientX, e.clientY);
   pointerLanes.set(e.pointerId, lane);
-  pressLane(lane);
+  pressLane(lane, false, e.timeStamp);
 });
 canvas.addEventListener("pointerup", (e) => {
   const lane = pointerLanes.get(e.pointerId);
@@ -4417,9 +4715,20 @@ canvas.addEventListener("pointercancel", (e) => {
 });
 
 // Stick / gitar USB (mapping hasil remap manual; keyboard tetap bebas)
+// Dipolling dari setInterval 4 ms TERPISAH dari render: dulu cuma
+// sekali per frame rAF, jadi pencetan nunggu frame berikutnya
+// (rata-rata 8 ms di 60 fps, 33 ms kalau render drop ke 30 fps)
+// sebelum judgement jalan. Sekarang judgement juga memakai
+// pad.timestamp (waktu snapshot stick berubah), bukan waktu poll.
+let lastPadSnapshotTs = -1;
+let lastPadDeviceRefreshAt = 0;
 function pollGamepad(): void {
   if (latencyOpen) return;
-  refreshPadDevices();
+  const nowMs = performance.now();
+  if (nowMs - lastPadDeviceRefreshAt > 500) {
+    lastPadDeviceRefreshAt = nowMs;
+    refreshPadDevices();
+  }
   const pad = currentGamepad();
   if (!pad) {
     if (detectedPadName) {
@@ -4432,6 +4741,7 @@ function pollGamepad(): void {
       padPrevStarButtons = [];
       padAxisBaseline = [];
       padPrevTilt = false;
+      lastPadSnapshotTs = -1;
       refreshPadStatus();
     }
     return;
@@ -4451,18 +4761,24 @@ function pollGamepad(): void {
     pollRemap(pad);
     return;
   }
-  // Edge detection curr && !prev, hysteresis value >0.45 / lepas <=0.30.
+  // Snapshot belum berubah sejak poll terakhir: tidak ada edge baru,
+  // lewati biar polling 4 ms nyaris gratis. (timestamp 0 = browser
+  // tidak mengisinya; tetap proses, edge detection yang menjaga.)
+  if (pad.timestamp > 0 && pad.timestamp === lastPadSnapshotTs) return;
+  lastPadSnapshotTs = pad.timestamp;
+  const eventMs = pad.timestamp > 0 ? pad.timestamp : performance.now();
+  // Edge detection curr && !prev, hysteresis value >0.20 / lepas <=0.12.
   for (let lane = 0; lane < LANES; lane++) {
     const down = padInputDownHyst(pad, padMapping.lanes[lane]!, padPrevLanes[lane]!);
-    if (down && !padPrevLanes[lane]) pressLane(lane, true);
+    if (down && !padPrevLanes[lane]) pressLane(lane, true, eventMs);
     if (!down && padPrevLanes[lane] && !laneKeyDown[lane]) releaseLane(lane);
     padPrevLanes[lane] = down;
   }
   const strumUp = padInputDownHyst(pad, padMapping.strumUp, padPrevStrumUp);
-  if (strumUp && !padPrevStrumUp) strumHit();
+  if (strumUp && !padPrevStrumUp) strumHit(eventMs);
   padPrevStrumUp = strumUp;
   const strumDown = padInputDownHyst(pad, padMapping.strumDown, padPrevStrumDown);
-  if (strumDown && !padPrevStrumDown) strumHit();
+  if (strumDown && !padPrevStrumDown) strumHit(eventMs);
   padPrevStrumDown = strumDown;
   // ⭐ Star Power dari stick, tiga jalan:
   // 1) tombol/axis hasil mapping slot Star Power,
@@ -4543,6 +4859,7 @@ function latencyProgressText(extra = ""): void {
 }
 function openLatency(): void {
   latencyOpen = true;
+  if (phase === "paused") $("pauseOverlay").classList.add("hidden");
   latencySuggestedMs = null;
   latencyTaps = [];
   $("latencySave").classList.add("hidden");
@@ -4558,6 +4875,8 @@ function closeLatency(): void {
   stopLatencyMetronome();
   latencyOpen = false;
   $("latency").classList.add("hidden");
+  if (phase === "paused") $("pauseOverlay").classList.remove("hidden");
+  refreshLatencyInfo();
 }
 function startLatency(): void {
   const ac = ensureAudio();
@@ -4590,9 +4909,14 @@ function finishLatency(): void {
   $("latencySave").classList.remove("hidden");
   latencyProgressText(" — selesai!");
 }
-function latencyTap(): void {
+function latencyTap(eventPerfMs = performance.now()): void {
   if (!latencyOpen || !latencyRunning || !actx) return;
-  const t = actx.currentTime;
+  // Tap diukur terhadap klik yang DIDENGAR: kurangi latency audio
+  // (sudah dikoreksi otomatis di gameplay) dan umur timestamp
+  // pencetan, jadi offset hasil kalibrasi murni sisa delay input.
+  const ageSec = Math.max(0, Math.min(0.25, (performance.now() - eventPerfMs) / 1000));
+  lastInputAgeMs = ageSec * 1000;
+  const t = actx.currentTime - audioOutputLatencySec() - ageSec;
   const idx = Math.round((t - latencyStartCtx) / LATENCY_BEAT_SEC);
   if (idx < 0) return;
   const errMs = (t - (latencyStartCtx + idx * LATENCY_BEAT_SEC)) * 1000;
@@ -4615,7 +4939,7 @@ function pollLatency(now: number): void {
   if (!latencyOpen) return;
   const pulse = $("latencyPulse");
   if (latencyRunning && actx) {
-    const phase01 = ((actx.currentTime - latencyStartCtx) / LATENCY_BEAT_SEC) % 1;
+    const phase01 = ((actx.currentTime - audioOutputLatencySec() - latencyStartCtx) / LATENCY_BEAT_SEC) % 1;
     const k = phase01 < 0 ? 0 : Math.exp(-phase01 * 6);
     pulse.style.transform = `scale(${1 + k * 0.9})`;
     pulse.style.opacity = String(0.35 + k * 0.65);
@@ -4624,12 +4948,19 @@ function pollLatency(now: number): void {
     pulse.style.transform = `scale(${1 + 0.06 * Math.sin(now / 500)})`;
     pulse.style.opacity = "0.5";
   }
+}
+// Tap stick buat kalibrasi dibaca dari polling 4 ms yang sama,
+// bukan nunggu frame render; ambang rendah biar trigger analog
+// tidak perlu ditekan dalam-dalam.
+function pollLatencyPad(): void {
+  if (!latencyOpen || !latencyRunning) return;
   const pad = currentGamepad();
-  if (pad && latencyRunning) {
-    const down = pad.buttons.map((b) => b.pressed || b.value > 0.5);
-    if (down.some((d, i) => d && !latencyPrevPadButtons[i])) latencyTap();
-    latencyPrevPadButtons = down;
+  if (!pad) return;
+  const down = pad.buttons.map((b) => b.pressed || b.value > 0.2);
+  if (down.some((d, i) => d && !latencyPrevPadButtons[i])) {
+    latencyTap(pad.timestamp > 0 ? pad.timestamp : performance.now());
   }
+  latencyPrevPadButtons = down;
 }
 
 // ---------- Tombol UI ----------
@@ -4642,6 +4973,7 @@ $("pauseBtn").addEventListener("click", (e) => {
 $("pauseResume").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); resumeGame(); });
 $("pauseRestart").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); restartFromPause(); });
 $("pauseQuit").addEventListener("click", () => quitToMenu());
+$("pauseLatency").addEventListener("click", () => openLatency());
 $("ytPlay").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); void startYouTubeAudio(); });
 $("pickChart").addEventListener("click", () => ($("chartInput") as HTMLInputElement).click());
 $("clearChart").addEventListener("click", clearImportedChart);
@@ -4698,7 +5030,7 @@ $("calibrateStick").addEventListener("click", () => openRemap());
 $("calibrateLatency").addEventListener("click", () => openLatency());
 $("latencyCancel").addEventListener("click", () => closeLatency());
 $("latencyStart").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); startLatency(); });
-$("latencyTap").addEventListener("pointerdown", (e) => { e.preventDefault(); latencyTap(); });
+$("latencyTap").addEventListener("pointerdown", (e) => { e.preventDefault(); latencyTap(e.timeStamp); });
 $("latencySave").addEventListener("click", () => {
   if (latencySuggestedMs === null) return;
   setSyncOffsetMs(latencySuggestedMs);
@@ -4760,12 +5092,32 @@ $("fileInput").addEventListener("change", async (e) => {
 });
 
 // ---------- Loop ----------
-function frame(now: number): void {
-  pollLatency(now);
+// Polling input 4 ms di luar render. setInterval bisa telat kalau
+// main thread sibuk render, tapi judgement memakai timestamp
+// pencetan, jadi telat poll tidak lagi menggeser penilaian.
+window.setInterval(() => {
   pollGamepad();
+  pollLatencyPad();
+}, PAD_POLL_MS);
+let pausedFrameDrawn = false;
+function frame(now: number): void {
+  if (lastFrameStampMs > 0) {
+    const delta = now - lastFrameStampMs;
+    if (delta >= 3 && delta <= 50) frameIntervalMs += (delta - frameIntervalMs) * 0.12;
+  }
+  lastFrameStampMs = now;
+  pollLatency(now);
+  if (phase === "paused" && pausedFrameDrawn && !latencyOpen && !remapOpen) {
+    // Jeda: layar beku di balik overlay. Render ulang canvas 2D +
+    // 3D + WebGPU tiap frame cuma buang CPU/GPU dan bikin resume
+    // pertama berat; satu frame beku sudah cukup.
+    requestAnimationFrame(frame);
+    return;
+  }
+  pausedFrameDrawn = phase === "paused";
   updateGameplay();
   draw(now);
-  guitarist3d.render({
+  if (SHOW_GUITARIST) guitarist3d.render({
     now,
     beatPhase: phase === "playing" || phase === "paused" || phase === "countdown"
       ? beatPhaseAt(songTime() - syncOffsetMs / 1000) : now / 620,
@@ -4808,6 +5160,30 @@ requestAnimationFrame(frame);
   get guitarist3d() { return { ready: guitarist3d.ready, failed: guitarist3d.failed }; },
   get health() { return health; },
   get analysis() { return lastAnalysisDebug; },
+  get latency() {
+    return {
+      outputMs: Math.round(audioOutputLatencySec() * 1000),
+      pollMs: PAD_POLL_MS,
+      lastInputAgeMs: Math.round(lastInputAgeMs),
+      lastHitErrorMs: lastHitErrorMs === null ? null : Math.round(lastHitErrorMs),
+      visualLeadMs: Math.round(visualLeadMs()),
+      frameIntervalMs: Math.round(frameIntervalMs * 10) / 10,
+      syncOffsetMs,
+    };
+  },
+  pressLaneAt(lane: number, ageMs: number) { pressLane(lane, false, performance.now() - ageMs); },
+  // Tes chart sintetis: analisis buffer buatan tanpa file lagu asli.
+  analyzeSamples(samples: Float32Array, sampleRate: number, diff: Difficulty, dens: Density) {
+    const prevDiff = difficulty; const prevDens = density;
+    difficulty = diff; density = dens;
+    try {
+      const fake = {
+        numberOfChannels: 1, sampleRate, duration: samples.length / sampleRate,
+        getChannelData: () => samples,
+      } as unknown as AudioBuffer;
+      return analyzeBuffer(fake).map((n) => ({ time: +n.time.toFixed(3), lane: n.lane, hold: +n.hold.toFixed(3) }));
+    } finally { difficulty = prevDiff; density = prevDens; }
+  },
   hitFx(lane: number) { spawnHitFx(lane, true, true); },
   activateStarPower,
   songTime,

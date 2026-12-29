@@ -146,13 +146,22 @@ terhadap audio kalau terasa meleset, dan tersimpan di browser.
 
 ## Kalibrasi latency
 
-Klik **⏱ KALIBRASI LATENCY** di menu. Metronom bunyi tiap 600 ms
-(100 BPM); tap tepat pas bunyi kliknya pakai tombol **TAP!** besar,
-spasi, **A S D F G**, atau tombol stick apa saja. Sesudah 10 tap valid,
-median keterlambatan tap (audio keluar + input masuk) jadi offset
-sinkronisasi yang disarankan — klik **SIMPAN & PAKAI OFFSET**. Offset
-tersimpan di `localStorage` dan berlaku di semua mode (demo, file,
-YouTube, chart impor), jadi pencetan terasa nempel di garis.
+Stick dibaca tiap ~4 ms di luar render, dan judgement memakai
+timestamp saat tombol beneran ditekan (stick/keyboard/klik), bukan
+saat frame berikutnya memprosesnya. Latency keluar audio
+(`outputLatency` browser) dikoreksi otomatis, jadi garis pukul
+nempel ke bunyi yang didengar. Angka delay terukur tampil di menu
+dan layar jeda.
+
+Kalau masih terasa meleset, klik **⏱ KALIBRASI LATENCY** di menu
+atau layar jeda. Metronom bunyi tiap 600 ms (100 BPM); tap tepat pas
+bunyi kliknya pakai tombol **TAP!** besar, spasi, **A S D F G**, atau
+tombol stick apa saja. Sesudah 10 tap valid, median keterlambatan
+tap jadi offset sinkronisasi yang disarankan — klik **SIMPAN &
+PAKAI OFFSET**. Offset tersimpan di `localStorage` dan berlaku di
+semua mode (demo, file, YouTube, chart impor). Offset lama dari
+versi sebelumnya otomatis dikurangi latency audio sekali, supaya
+koreksinya tidak dobel; mapping stick tidak berubah.
 
 ## Sumber lagu
 

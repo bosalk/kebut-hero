@@ -78,7 +78,8 @@ export class Guitarist3D {
     if (!this.renderer) return;
     const w = Math.max(2, this.canvas.clientWidth);
     const h = Math.max(2, this.canvas.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap 1,5: layer 3D tidak perlu supersample 2x, FPS gameplay lebih penting.
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
