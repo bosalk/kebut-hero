@@ -3932,20 +3932,9 @@ function draw(now: number): void {
     ctx.lineWidth = 0.9;
     ctx.stroke();
   }
-  // Kilat lane saat ditekan (datar, di dalam pagar)
-  for (let lane = 0; lane < LANES; lane++) {
-    if (!(laneDown[lane] || now - laneFlash[lane]! < 120) || phase !== "playing") continue;
-    const a = getLaneCenter(lane, 0);
-    const b = getLaneCenter(lane, 1.04);
-    ctx.beginPath();
-    ctx.moveTo(a.x - a.laneW / 2, a.y);
-    ctx.lineTo(a.x + a.laneW / 2, a.y);
-    ctx.lineTo(b.x + b.laneW / 2, b.y);
-    ctx.lineTo(b.x - b.laneW / 2, b.y);
-    ctx.closePath();
-    ctx.fillStyle = LANE_COLORS[lane] + "24";
-    ctx.fill();
-  }
+  // Isian warna kolom lane saat ditekan DIMATIKAN (permintaan pengguna:
+  // warna-warni bikin pusing). Papan tetap gelap netral saat tombol
+  // ditahan; indikasi pencet hanya di receptor.
   // Garis pemisah lane JELAS: alur gelap + garis terang di atasnya,
   // lima jalur kebaca sekilas walau note lagi rapat.
   for (let lane = 1; lane < LANES; lane++) {
