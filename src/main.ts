@@ -19,7 +19,7 @@ const KEY_TO_LANE: Record<string, number> = {
 };
 // Mapping stick/gitar USB bisa dikalibrasi (lihat layar KALIBRASI STICK).
 
-type Difficulty = "easy" | "medium" | "hard" | "expert";
+type Difficulty = "easy" | "medium" | "hard" | "expert" | "brutal";
 // Kesulitan ala Guitar Hero 2: Easy/Medium/Hard/Expert, naik bertahap
 // di TIGA hal sekaligus — kecepatan scroll, kerapatan note, dan lebar
 // jendela timing.
@@ -27,13 +27,14 @@ type Difficulty = "easy" | "medium" | "hard" | "expert";
 // Makin KECIL makin KENCANG jatuhnya. Dulu Easy 2,80 / Medium 1,95:
 // di papan sepanjang ini note merayap hampir 2 detik di Medium,
 // terasa "delay turunnya" dibanding Guitar Hero. Sekarang:
-//   Easy 2,15 · Medium 1,45 · Hard 1,02 · Expert 0,82.
+//   Easy 2,15 · Medium 1,45 · Hard 1,02 · Expert 0,82 · Brutal 0,64.
 // density = peluang/kerapatan note chart (Easy jarang, Expert rapat).
 const DIFF: Record<Difficulty, { label: string; speed: number; density: number; window: number; gapScale: number; subdiv: number }> = {
   easy: { label: "Easy", speed: 2.15, density: 0.35, window: 0.17, gapScale: 1.7, subdiv: 2 },
   medium: { label: "Medium", speed: 1.45, density: 0.55, window: 0.14, gapScale: 1.2, subdiv: 2 },
   hard: { label: "Hard", speed: 1.02, density: 0.8, window: 0.115, gapScale: 0.85, subdiv: 4 },
   expert: { label: "Expert", speed: 0.82, density: 1, window: 0.095, gapScale: 0.68, subdiv: 4 },
+  brutal: { label: "Brutal", speed: 0.64, density: 1.25, window: 0.075, gapScale: 0.5, subdiv: 4 },
 };
 
 interface Note {
@@ -240,6 +241,7 @@ ui.innerHTML = `
         <option value="medium" selected>Medium</option>
         <option value="hard">Hard</option>
         <option value="expert">Expert</option>
+        <option value="brutal">Brutal</option>
       </select>
       <button class="btn" id="playDemo">▶ LAGU DEMO</button>
       <button class="btn alt" id="pickFile">🎵 LAGU SENDIRI</button>
@@ -913,7 +915,7 @@ function buildDemo(): { chart: Note[]; duration: number } {
         chart.push({ time: t, lane, hold, hit: false, missed: false, holding: false, holdDone: false });
         // Chord note dobel di aksen (medium/hard); kalau note utama
         // panjang, pasangan chord-nya ikut panjang.
-        if (difficulty !== "easy" && step % 4 === 0 && rand() < (difficulty === "expert" ? 0.7 : difficulty === "hard" ? 0.55 : 0.4)) {
+        if (difficulty !== "easy" && step % 4 === 0 && rand() < (difficulty === "brutal" ? 0.85 : difficulty === "expert" ? 0.7 : difficulty === "hard" ? 0.55 : 0.4)) {
           const lane2 = (lane + 2 + Math.floor(rand() * 2)) % LANES;
           if (lane2 !== lane) {
             chart.push({ time: t, lane: lane2, hold, hit: false, missed: false, holding: false, holdDone: false });
@@ -2071,6 +2073,7 @@ function pickVariant(chart: ImportedChart): { key: string; raw: RawNote[] } {
     medium: ["medium", "hard", "easy", "expert", "default"],
     hard: ["hard", "expert", "medium", "easy", "default"],
     expert: ["expert", "hard", "medium", "easy", "default"],
+    brutal: ["expert", "hard", "medium", "easy", "default"],
   };
   for (const key of order[difficulty]) {
     const raw = chart.variants[key];
