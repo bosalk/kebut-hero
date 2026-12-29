@@ -432,7 +432,7 @@ interface Particle {
 interface Ring { lane: number; born: number; color: string }
 interface Shockwave { x: number; y: number; born: number; color: string; maxR: number; delay: number }
 interface Flash { x: number; y: number; born: number; color: string; maxR: number }
-interface Flame { x: number; y: number; vx: number; vy: number; born: number; life: number; r: number; seed: number; star?: boolean }
+interface Flame { x: number; y: number; vx: number; vy: number; born: number; life: number; r: number; seed: number; star?: boolean; color?: string }
 interface Firework { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string }
 interface HitGhost { lane: number; born: number; color: string }
 let hitGhosts: HitGhost[] = [];
@@ -465,7 +465,7 @@ let prevComboShown = 0;
 function fireScale(): number {
   return 1 + (Math.min(combo, 60) / 60) * 1.1;
 }
-function spawnFlames(x: number, y: number, count: number, spread: number, speed: number, baseR: number, star = starActive): void {
+function spawnFlames(x: number, y: number, count: number, spread: number, speed: number, baseR: number, star = starActive, color?: string): void {
   // GPU sanggup jauh lebih banyak api: semburan dibuat lebih rapat.
   if (gpuFx.active) count = Math.round(count * 1.9);
   // Api hit = feedback gameplay inti, bukan dekorasi: tetap muncul
@@ -481,6 +481,7 @@ function spawnFlames(x: number, y: number, count: number, spread: number, speed:
       r: baseR * (0.7 + Math.random() * 0.7),
       seed: Math.random() * Math.PI * 2,
       star,
+      color,
     });
   }
   const flameCap = gpuFx.active ? 560 : 240;
@@ -498,7 +499,7 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
   const laneColor = LANE_COLORS[lane]!;
   hitGhosts.push({ lane, born: now, color: laneColor });
   if (hitGhosts.length > 16) hitGhosts = hitGhosts.slice(-16);
-  rings.push({ lane, born: now, color: big || combo >= 20 ? "#ff8c2e" : laneColor });
+  rings.push({ lane, born: now, color: laneColor });
   if (rings.length > 14) rings = rings.slice(-14);
   // Shockwave dobel: gelombang pertama cepat, kedua menyusul 70ms —
   // terasa "tas!" menghentak, bukan cincin pelan.
@@ -510,7 +511,7 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
   flashes.push({ x: c.x, y: c.y, born: now, color: milestone ? "#ffd76a" : laneColor, maxR: baseR * (milestone ? 3.2 : big ? 2.6 : 2.1) });
   if (flashes.length > 12) flashes = flashes.slice(-12);
   // Semburan api menyembur naik dari receptor.
-  spawnFlames(c.x, c.y - 4, Math.round((milestone ? 42 : big ? 30 : 22) * fs), 52, (milestone ? 330 : big ? 280 : 230) * fs, (milestone ? 14 : big ? 12 : 10) * fs);
+  spawnFlames(c.x, c.y - 4, Math.round((milestone ? 42 : big ? 30 : 22) * fs), 52, (milestone ? 330 : big ? 280 : 230) * fs, (milestone ? 14 : big ? 12 : 10) * fs, starActive, laneColor);
   // Percikan streak: garis cepat menyembur ke atas menyebar.
   const sparks = Math.round((milestone ? 48 : big ? 36 : 28) * (gpuFx.active ? 1.7 : 1));
   for (let i = 0; i < sparks; i++) {
@@ -521,7 +522,7 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
       vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
       born: now, life: 450 + Math.random() * 400,
       r: 2 + Math.random() * 3,
-      color: Math.random() < 0.4 ? "#ffffff" : Math.random() < 0.55 ? "#ffb347" : laneColor,
+      color: Math.random() < 0.4 ? "#ffffff" : laneColor,
       kind: "spark", rot: a, vr: 0,
     });
   }
@@ -2881,6 +2882,13 @@ function shade(hex: string, f: number): string {
   const ch = (v: number): number => Math.max(0, Math.min(255, Math.round(v * f)));
   return `rgb(${ch(n >> 16)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
 }
+// Warna hex jadi rgba; whiteMix 0..1 mencampur ke putih buat inti
+// berkilau yang tetap sewarna lane (hijau berkilau, bukan oranye).
+function rgbaOf(hex: string, alpha: number, whiteMix = 0): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number): number => Math.round(v + (255 - v) * whiteMix);
+  return `rgba(${ch(n >> 16)},${ch((n >> 8) & 255)},${ch(n & 255)},${alpha})`;
+}
 function getHighwayBounds(p: number): { left: number; right: number; width: number; y: number } {
   const g = highwayGeom();
   const e = persp(p);
@@ -4032,25 +4040,20 @@ function draw(now: number): void {
       const e = getLaneCenter(n.lane, Math.max(0, pEnd));
       const activeHold = n.holding && laneDown[n.lane] && phase === "playing";
       if (activeHold) {
-        // Ekor menyala api selama ditahan: dari receptor ke ujung ekor,
-        // gradasi putih-kuning di receptor → oranye → merah transparan
-        // di ujung, berdenyut pelan. Ukuran ikut kombo (fireScale).
+        // Ekor menyala selama ditahan: dari receptor ke ujung ekor,
+        // berkilau sewarna lane, berdenyut pelan. Ukuran ikut kombo.
         const s = getLaneCenter(n.lane, 1);
         const fs = fireScale();
         const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 85 + n.lane * 1.7);
-        const layers: Array<[number, string, string]> = starActive
-          ? [
-            [0.82 + 0.12 * pulse, "rgba(24,110,255,0.55)", "rgba(24,110,255,0.08)"],
-            [0.58 + 0.07 * pulse, "rgba(46,155,255,0.8)", "rgba(46,155,255,0.16)"],
-            [0.34, "rgba(87,200,255,0.92)", "rgba(87,200,255,0.32)"],
-            [0.15, "rgba(230,248,255,0.85)", "rgba(191,233,255,0.35)"],
-          ]
-          : [
-            [0.82 + 0.12 * pulse, "rgba(255,62,18,0.55)", "rgba(255,62,18,0.08)"],
-            [0.58 + 0.07 * pulse, "rgba(255,122,24,0.78)", "rgba(255,80,20,0.16)"],
-            [0.34, "rgba(255,196,48,0.9)", "rgba(255,140,30,0.32)"],
-            [0.15, "rgba(255,246,200,0.8)", "rgba(255,210,90,0.35)"],
-          ];
+        // Warna ekor mengikuti lane-nya sendiri (noteColor sudah
+        // biru saat Star Power): luar warna lane, makin ke inti
+        // makin terang berkilau keputihan sewarna lane.
+        const layers: Array<[number, string, string]> = [
+          [0.82 + 0.12 * pulse, rgbaOf(noteColor, 0.55), rgbaOf(noteColor, 0.08)],
+          [0.58 + 0.07 * pulse, rgbaOf(noteColor, 0.8, 0.12), rgbaOf(noteColor, 0.16, 0.12)],
+          [0.34, rgbaOf(noteColor, 0.92, 0.38), rgbaOf(noteColor, 0.32, 0.38)],
+          [0.15, rgbaOf(noteColor, 0.85, 0.78), rgbaOf(noteColor, 0.35, 0.65)],
+        ];
         ctx.lineCap = "round";
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
@@ -4069,9 +4072,9 @@ function draw(now: number): void {
         // Partikel api naik dari receptor + sepanjang ekor (dithrottle).
         if (now - lastFlameAt[n.lane]! > 42) {
           lastFlameAt[n.lane] = now;
-          spawnFlames(s.x, s.y - 6, Math.round(3 * fs), 30, 150 * fs, 8 * fs);
+          spawnFlames(s.x, s.y - 6, Math.round(3 * fs), 30, 150 * fs, 8 * fs, starActive, noteColor);
           const k = Math.random() * 0.75;
-          spawnFlames(s.x + (e.x - s.x) * k, s.y + (e.y - s.y) * k, 2, 16, 105 * fs, 6 * fs);
+          spawnFlames(s.x + (e.x - s.x) * k, s.y + (e.y - s.y) * k, 2, 16, 105 * fs, 6 * fs, starActive, noteColor);
         }
       } else {
         ctx.beginPath();
@@ -4081,11 +4084,11 @@ function draw(now: number): void {
         ctx.lineWidth = rx * 0.72;
         ctx.lineCap = "butt";
         ctx.stroke();
-        // Inti oranye tipis: petunjuk ekor ini bakal menyala saat ditahan.
+        // Inti terang sewarna lane: petunjuk ekor bakal menyala saat ditahan.
         ctx.beginPath();
         ctx.moveTo(c.x, c.y);
         ctx.lineTo(e.x, e.y);
-        ctx.strokeStyle = "rgba(255,140,46,0.35)";
+        ctx.strokeStyle = rgbaOf(noteColor, 0.35, 0.3);
         ctx.lineWidth = rx * 0.24;
         ctx.stroke();
       }
@@ -4218,17 +4221,12 @@ function draw(now: number): void {
         const w = rx * wMul * (0.8 + 0.3 * intensity);
         const bx = c.x + off * rx;
         const by = c.y + rx * 0.18;
-        const layers: Array<[number, string]> = starActive
-          ? [
-            [1, "rgba(24,110,255,0.4)"],
-            [0.68, "rgba(46,155,255,0.5)"],
-            [0.4, "rgba(170,230,255,0.62)"],
-          ]
-          : [
-            [1, "rgba(255,62,18,0.34)"],
-            [0.68, "rgba(255,122,24,0.42)"],
-            [0.4, "rgba(255,205,64,0.55)"],
-          ];
+        const recColor = starActive ? "#2e9bff" : LANE_COLORS[lane]!;
+        const layers: Array<[number, string]> = [
+          [1, rgbaOf(recColor, 0.34)],
+          [0.68, rgbaOf(recColor, 0.45, 0.15)],
+          [0.4, rgbaOf(recColor, 0.6, 0.5)],
+        ];
         for (const [sMul, color] of layers) {
           const ww = w * sMul;
           const hh = h * (0.55 + 0.45 * sMul);
@@ -4461,11 +4459,13 @@ function draw(now: number): void {
       const y = f.y + f.vy * age * (1 - 0.35 * k);
       const r = f.r * (1 - k * 0.75);
       if (r <= 0.4) continue;
-      const layers: Array<[number, string]> = f.star
-        ? [[1, "rgba(24,110,255,"], [0.62, "rgba(87,200,255,"], [0.34, "rgba(230,248,255,"]]
-        : k < 0.35
-          ? [[1, "rgba(255,110,24,"], [0.62, "rgba(255,190,52,"], [0.34, "rgba(255,246,200,"]]
-          : [[1, "rgba(255,62,18,"], [0.6, "rgba(255,122,24,"], [0.32, "rgba(255,205,64,"]];
+      const layers: Array<[number, string]> = f.color
+        ? [[1, rgbaOf(f.color, 1).slice(0, -2)], [0.62, rgbaOf(f.color, 1, 0.3).slice(0, -2)], [0.34, rgbaOf(f.color, 1, 0.7).slice(0, -2)]]
+        : f.star
+          ? [[1, "rgba(24,110,255,"], [0.62, "rgba(87,200,255,"], [0.34, "rgba(230,248,255,"]]
+          : k < 0.35
+            ? [[1, "rgba(255,110,24,"], [0.62, "rgba(255,190,52,"], [0.34, "rgba(255,246,200,"]]
+            : [[1, "rgba(255,62,18,"], [0.6, "rgba(255,122,24,"], [0.32, "rgba(255,205,64,"]];
       for (const [sMul, rgb] of layers) {
         ctx.beginPath();
         ctx.ellipse(x, y, r * sMul, r * sMul * 1.65, 0, 0, Math.PI * 2);
@@ -4598,7 +4598,7 @@ function buildGpuItems(now: number): GpuFxItem[] {
     const x = f.x + f.vx * age + Math.sin(now / 130 + f.seed) * 5 * k;
     const y = f.y + f.vy * age * (1 - 0.35 * k);
     const r = f.r * (1 - k * 0.75);
-    const hex = f.star ? "#2e9bff" : k < 0.35 ? "#ff8c1e" : "#ff5014";
+    const hex = f.color ?? (f.star ? "#2e9bff" : k < 0.35 ? "#ff8c1e" : "#ff5014");
     push(x, y, r * 1.2, r * 2.0, hex, 0.72 * (1 - k), Math.sin(now / 160 + f.seed) * 0.16, FX_FLAME);
   }
   // Halo glow di receptor yang baru kena + semua receptor saat Star Power.
