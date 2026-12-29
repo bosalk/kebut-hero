@@ -1,13 +1,11 @@
 # KEBUT HERO — Rhythm Gitar Web
+
 <p align="center">
   <img width="32%" alt="Screenshot 2026-12-29 114326" src="https://github.com/user-attachments/assets/090b91b0-0635-4246-a7ec-3a4fa057dc61" />
   <img width="32%" alt="Screenshot 2026-12-29 114320" src="https://github.com/user-attachments/assets/2ef6d931-11c7-4856-8e06-c5c37c59d7fd" />
   <img width="32%" alt="Screenshot 2026-12-29 114343" src="https://github.com/user-attachments/assets/5f8a1977-386e-4964-8b89-ea4cc9845844" />
 </p>
 
-
-=======
->>>>>>> c4a07a6 (update: FIX CHART)
 Game rhythm gitar 5 lane mirip Guitar Hero, buat dimainkan sendiri.
 Tempel link YouTube lagu rock, chart-nya dibuat dari ketukan lagu aslinya.
 
@@ -22,7 +20,8 @@ cadangan dan game tetap jalan.
 ## Jalanin (satu perintah)
 
 ```bash
-git clone https://github.com/bosalk/kebut-hero.git
+git clone [https://github.com/bosalk/kebut-hero.git](https://github.com/bosalk/kebut-hero.git)
+cd kebut-hero
 npm install
 npm run dev
 ```
@@ -81,7 +80,6 @@ mau bersih-bersih.
   fret bar mengikuti beat lagu (birama tiap 4 beat lebih tegas, tipis dan
   fade di ujung jauh biar tidak bikin pusing), rel logam samping berstud,
   nut di ujung atas, garis pukul di receptor, inlay mother-of-pearl diam.
-
 - **⚡ WebGPU FX**: api, partikel, glow, shockwave, dan sparkle digambar
   GPU (instanced quads + shader WGSL, blending additive) di layer
   transparan di atas game, resolusi HD mengikuti skala render canvas
@@ -188,6 +186,4 @@ koreksinya tidak dobel; mapping stick tidak berubah.
 
 ## Level
 
-Easy / Medium / Hard / Expert ala Guitar Hero 2: kecepatan scroll (2,80 / 1,95 / 1,15 / 0,90 detik tempuh note), kerapatan note, dan lebar jendela timing naik bertahap — Hard jauh lebih kencang dari Medium, Expert paling kencang dan rapat
-(serta section chart file yang dipilih). Kepadatan Santai/Normal/Brutal
-terpisah dari level.
+Easy /
