@@ -20,7 +20,7 @@ cadangan dan game tetap jalan.
 ## Jalanin (satu perintah)
 
 ```bash
-git clone [https://github.com/bosalk/kebut-hero.git](https://github.com/bosalk/kebut-hero.git)
+git clone https://github.com/bosalk/kebut-hero.git
 cd kebut-hero
 npm install
 npm run dev
