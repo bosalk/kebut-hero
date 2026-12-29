@@ -186,4 +186,4 @@ koreksinya tidak dobel; mapping stick tidak berubah.
 
 ## Level
 
-Easy /
+Easy / Medium / Hard / Expert ala Guitar Hero 2: kecepatan scroll (2,80 / 1,95 / 1,15 / 0,90 detik tempuh note), kerapatan note, dan lebar jendela timing naik bertahap — Hard jauh lebih kencang dari Medium, Expert paling kencang dan rapat (serta section chart file yang dipilih). Kepadatan Santai/Normal/Brutal terpisah dari level.
