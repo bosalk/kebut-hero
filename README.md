@@ -86,7 +86,7 @@ Di WSL, jalankan dari folder project di filesystem Linux, misalnya:
 
 ```bash
 git clone https://github.com/bosalk/kebut-hero.git
-cd ~/guitar-hero/guitar-hero-web
+cd ~/kebut-hero
 npm install
 npm run dev
 ```
