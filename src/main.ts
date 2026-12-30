@@ -226,7 +226,7 @@ ui.innerHTML = `
         <div id="rockText">ROCK</div>
       </div>
     </div>
-    <button id="pauseBtn" type="button" title="Jeda (Esc/P)">❚❚</button>
+    <button id="pauseBtn" type="button" title="Jeda (Esc/P/Enter/Start)">❚❚</button>
     <div id="judge"></div>
     <div id="banner"></div>
     <div id="comboBurst"></div>
@@ -281,7 +281,7 @@ ui.innerHTML = `
     <p class="note" id="padStatus">🎸 Stick belum terdeteksi — colok stick/gitar USB lalu tekan tombol apa saja.</p>
     <p class="note" id="latencyInfo">⏱ Delay: stick dibaca tiap ~4 ms di luar render; latency audio dikoreksi otomatis pas lagu mulai.</p>
     <p class="note">Keyboard <b>A S D F G</b> (atau 1–5), klik/sentuh lane, atau stick gitar USB.
-    Note panjang ditahan. <b>Esc/P</b> jeda. Note <b style="color:#57c8ff">biru berbintang ⭐</b>
+    Note panjang ditahan; pas <b>Star Power biru</b> aktif, goyang analog stick buat whammy. <b>Esc/P/Enter</b> atau tombol <b>Start</b> stick jeda/lanjut. Note <b style="color:#57c8ff">biru berbintang ⭐</b>
     ngisi meter Star Power — kalau sudah setengah, pencet <b>Space</b> atau
     <b>miringkan stick/gitar</b> buat skor dobel + layar biru berapi!</p>
     <p class="note" id="status"></p>
@@ -2328,12 +2328,13 @@ function clearImportedChart(): void {
 type PadInput =
   | { type: "button"; index: number }
   | { type: "axis"; index: number; dir: 1 | -1 };
-type PadSlot = number | "strumUp" | "strumDown" | "starPower"; // number = lane 0..4
+type PadSlot = number | "strumUp" | "strumDown" | "starPower" | "pause"; // number = lane 0..4
 interface PadMapping {
   lanes: Array<PadInput | null>;
   strumUp: PadInput | null;
   strumDown: PadInput | null;
   starPower: PadInput | null;
+  pause: PadInput | null;
   requireStrum: boolean;
 }
 const LANE_NAMES = ["HIJAU", "MERAH", "KUNING", "BIRU", "ORANYE"];
@@ -2344,6 +2345,7 @@ const emptyPadMapping = (): PadMapping => ({
   strumUp: null,
   strumDown: null,
   starPower: null,
+  pause: { type: "button", index: 9 }, // Start standar gamepad, bisa diremap
   requireStrum: false,
 });
 // Preset stik biasa (standard mapping): L2 L1 R1 R2 A/X, strum D-pad.
@@ -2352,6 +2354,7 @@ const presetPadMapping = (): PadMapping => ({
   strumUp: { type: "button", index: 12 },
   strumDown: { type: "button", index: 13 },
   starPower: { type: "button", index: 8 }, // Select/Back stik biasa
+  pause: { type: "button", index: 9 }, // Start stik biasa
   requireStrum: false,
 });
 let padMapping: PadMapping = emptyPadMapping();
@@ -2369,10 +2372,26 @@ let padPrevStrumUp = false;
 let padPrevStrumDown = false;
 let padPrevStar = false;
 let padPrevStarButtons: boolean[] = [];
+let padPrevPause = false;
 let padAxisBaseline: number[] = [];
 let padPrevTilt = false;
 let lastTiltAt = 0;
 const laneKeyDown = [false, false, false, false, false];
+// Whammy: energi goyangan analog (0..1) dari perubahan sumbu yang
+// tidak ke-map ke lane/strum/star/pause. Makin kencang analog
+// digoyang makin besar energinya; berhenti digoyang mereda halus
+// di draw(). HANYA aktif saat Star Power mode biru menyala: di luar
+// itu goyangan analog tidak menaikkan energi dan hold tampil normal.
+// Hanya efek visual + bonus skor kecil saat hold aktif,
+// judgement/timing hold tidak disentuh.
+let whammyEnergy = 0;
+let whammyPhase = 0;
+let whammyPrevAxes: number[] = [];
+let whammyLastDrawAt = 0;
+let whammyBonusAcc = 0;
+// Energi whammy yang benar-benar dipakai efek/bonus: nol di luar
+// Star Power, jadi gelombang langsung hilang saat mode biru habis.
+function whammyFx(): number { return starActive ? whammyEnergy : 0; }
 
 function padInputLabel(input: PadInput | null): string {
   if (!input) return "belum di-map";
@@ -2394,9 +2413,10 @@ function setSlotInput(map: PadMapping, slot: PadSlot, input: PadInput | null): v
 }
 function slotLabel(slot: PadSlot): string {
   if (typeof slot === "number") return `Lane ${slot + 1} ${LANE_NAMES[slot]} (${LANE_KEYS[slot]})`;
-  return slot === "strumUp" ? "Strum Up" : slot === "strumDown" ? "Strum Down" : "⭐ Star Power (miring/tombol)";
+  return slot === "strumUp" ? "Strum Up" : slot === "strumDown" ? "Strum Down"
+    : slot === "pause" ? "⏸ Pause / Start" : "⭐ Star Power (miring/tombol)";
 }
-const PAD_SLOTS: PadSlot[] = [0, 1, 2, 3, 4, "strumUp", "strumDown", "starPower"];
+const PAD_SLOTS: PadSlot[] = [0, 1, 2, 3, 4, "strumUp", "strumDown", "starPower", "pause"];
 
 function normalizePadMapping(raw: unknown): PadMapping | null {
   if (!raw || typeof raw !== "object") return null;
@@ -2408,6 +2428,14 @@ function normalizePadMapping(raw: unknown): PadMapping | null {
   map.strumUp = (r.strumUp as PadInput | null) ?? null;
   map.strumDown = (r.strumDown as PadInput | null) ?? (r.strum as PadInput | null) ?? null;
   map.starPower = (r.starPower as PadInput | null) ?? null;
+  // Mapping lama belum punya slot Pause: default Start (tombol 9),
+  // kecuali tombol itu sudah dipakai slot lain di mapping lama.
+  map.pause = (r.pause as PadInput | null) ?? { type: "button", index: 9 };
+  if (r.pause === undefined &&
+      [...map.lanes, map.strumUp, map.strumDown, map.starPower]
+        .some((i) => samePadInput(i, map.pause))) {
+    map.pause = null;
+  }
   map.requireStrum = !!r.requireStrum;
   return map;
 }
@@ -2433,6 +2461,7 @@ function loadPadMappingFor(padId: string): void {
   padPrevStrumDown = false;
   padPrevStar = false;
   padPrevStarButtons = [];
+  padPrevPause = false;
   padAxisBaseline = [];
   padPrevTilt = false;
 }
@@ -2445,7 +2474,7 @@ function padMappingSummary(): string {
   const lanes = padMapping.lanes.map(padInputLabel).join(" · ");
   const mapped = padMapping.lanes.some(Boolean);
   if (!mapped) return "Belum ada mapping — buka MAPPING STICK buat memetakan tombolnya.";
-  return `Lane: ${lanes} · Strum ↑ ${padInputLabel(padMapping.strumUp)} / ↓ ${padInputLabel(padMapping.strumDown)} · ⭐ ${padInputLabel(padMapping.starPower)}` +
+  return `Lane: ${lanes} · Strum ↑ ${padInputLabel(padMapping.strumUp)} / ↓ ${padInputLabel(padMapping.strumDown)} · ⭐ ${padInputLabel(padMapping.starPower)} · ⏸ ${padInputLabel(padMapping.pause)}` +
     (padMapping.requireStrum ? " (wajib strum)" : "");
 }
 function connectedGamepads(): Gamepad[] {
@@ -2767,6 +2796,7 @@ function updateGameplay(): void {
     starMeter = Math.max(0, starMeter - dt * 6.5);
     if (starMeter <= 0) {
       starActive = false;
+      whammyEnergy = 0; // gelombang whammy berhenti bareng mode biru
       setJudge("⭐ STAR POWER HABIS", "#57c8ff");
     }
     updateHud();
@@ -2827,6 +2857,13 @@ function updateGameplay(): void {
     if (n.holding && !n.holdDone) {
       if (laneDown[n.lane]) {
         score += 2 * multiplier();
+        // Bonus whammy: analog digoyang saat hold ditahan, maks
+        // ~+0,6 poin/frame pada energi penuh (~+36/detik di 60 fps).
+        if (whammyFx() > 0.25) {
+          whammyBonusAcc += whammyFx() * 0.6;
+          const bonus = Math.floor(whammyBonusAcc);
+          if (bonus > 0) { score += bonus; whammyBonusAcc -= bonus; }
+        }
         if (t >= noteTime(n) + n.hold) {
           n.holding = false;
           n.holdDone = true;
@@ -3612,6 +3649,15 @@ function drawGraffitiStage(now: number, beatPulse: number): void {
 }
 
 function draw(now: number): void {
+  // Whammy mereda halus (~0,6 dtk) kalau analog berhenti digoyang;
+  // fase gelombang jalan makin cepat ikut energi goyangan.
+  if (whammyLastDrawAt > 0) {
+    const dtMs = Math.min(100, now - whammyLastDrawAt);
+    whammyEnergy *= Math.exp(-dtMs / 600);
+    if (whammyEnergy < 0.01) whammyEnergy = 0;
+    whammyPhase += (dtMs / 1000) * (3 + 17 * whammyEnergy);
+  }
+  whammyLastDrawAt = now;
   // Panggung 3D: backdrop, truss lampu, kerucut sorot, dinding samping,
   // penonton siluet, highway perspektif dalam. Gerakan semua pelan &
   // amplitudo kecil (kamera lerp, sorot goyang tipis, penonton bobbing
@@ -4049,24 +4095,79 @@ function draw(now: number): void {
         ctx.lineCap = "round";
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
+        // Whammy: ekor jadi gelombang besar sewarna lane, amplitudo
+        // ikut energi goyangan analog (maks ~46 px), nol di receptor
+        // dan di ujung ekor. Gelombang dibatasi lane setempat: di
+        // tiap titik, amplitudo maks 52% dari setengah lebar lane
+        // (minus margin tepi), dan setengah lebar ekor/glow hanya
+        // boleh memakai sisa ruangnya. Jadi amplitudo + setengah
+        // lebar stroke tidak pernah melewati batas lane, di ujung
+        // atas papan yang sempit gelombang mengecil mengikuti lane,
+        // di bawah tetap besar. Tanpa goyangan ekor lurus.
+        const wSeg = 32;
+        const fsCap = Math.min(fs, 1.45);
+        const pTailEnd = Math.max(0, pEnd);
+        const tailGeom = (u: number): { x: number; y: number; localRx: number; allowedHalf: number } => {
+          const center = getLaneCenter(n.lane, 1 + (pTailEnd - 1) * u);
+          const localRx = Math.max(1, Math.min(center.laneW * 0.38, 50));
+          const maxHalf = Math.max(1, center.laneW / 2 - Math.max(2, center.laneW * 0.02));
+          const amp = Math.min(
+            whammyFx() * 46 * Math.sin(u * Math.PI),
+            maxHalf * 0.52,
+          );
+          const off = Math.sin(u * Math.PI * 3 - whammyPhase) * amp;
+          return {
+            x: center.x + off,
+            y: center.y,
+            localRx,
+            allowedHalf: Math.max(1, maxHalf - amp),
+          };
+        };
+        const tailPoint = (u: number): [number, number] => {
+          const g = tailGeom(u);
+          return [g.x, g.y];
+        };
+        // Stroke per segmen: lebar garis canvas konstan sepanjang
+        // path, jadi tiap segmen digambar sendiri dengan lebar
+        // dibatasi ruang lane di kedua ujung segmen itu.
+        const strokeTail = (style: string | CanvasGradient, widthMul: number): void => {
+          ctx.strokeStyle = style;
+          for (let i = 0; i < wSeg; i++) {
+            const a = tailGeom(i / wSeg);
+            const b = tailGeom((i + 1) / wSeg);
+            const mid = tailGeom((i + 0.5) / wSeg);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.lineWidth = Math.min(
+              mid.localRx * widthMul * fsCap,
+              2 * Math.min(a.allowedHalf, b.allowedHalf),
+            );
+            ctx.stroke();
+          }
+        };
+        if (whammyFx() > 0.05) {
+          // Glow lebar ekstra di belakang gelombang, tetap di lane.
+          strokeTail(
+            rgbaOf(noteColor, 0.22 * whammyFx(), 0.1),
+            1.5 + 1.3 * whammyFx(),
+          );
+        }
         for (const [wMul, c0, c1] of layers) {
           const grad = ctx.createLinearGradient(s.x, s.y, e.x, e.y);
           grad.addColorStop(0, c0);
           grad.addColorStop(1, c1);
-          ctx.beginPath();
-          ctx.moveTo(s.x, s.y);
-          ctx.lineTo(e.x, e.y);
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = rx * wMul * Math.min(fs, 1.45);
-          ctx.stroke();
+          strokeTail(grad, wMul * (1 + 0.9 * whammyFx()));
         }
         ctx.restore();
         // Partikel api naik dari receptor + sepanjang ekor (dithrottle).
-        if (now - lastFlameAt[n.lane]! > 42) {
+        // Whammy bikin semburan jauh lebih rapat dan banyak.
+        if (now - lastFlameAt[n.lane]! > Math.max(14, 42 - 28 * whammyFx())) {
           lastFlameAt[n.lane] = now;
-          spawnFlames(s.x, s.y - 6, Math.round(3 * fs), 30, 150 * fs, 8 * fs, starActive, noteColor);
+          spawnFlames(s.x, s.y - 6, Math.round((3 + 7 * whammyFx()) * fs), 30 + 26 * whammyFx(), (150 + 130 * whammyFx()) * fs, (8 + 6 * whammyFx()) * fs, starActive, noteColor);
           const k = Math.random() * 0.75;
-          spawnFlames(s.x + (e.x - s.x) * k, s.y + (e.y - s.y) * k, 2, 16, 105 * fs, 6 * fs, starActive, noteColor);
+          const [fx, fy] = tailPoint(k);
+          spawnFlames(fx, fy, 2 + Math.round(4 * whammyFx()), 16 + 18 * whammyFx(), (105 + 90 * whammyFx()) * fs, 6 * fs, starActive, noteColor);
         }
       } else {
         ctx.beginPath();
@@ -4205,7 +4306,7 @@ function draw(now: number): void {
       if (intensity <= 0) continue;
       const c = getLaneCenter(lane, 1);
       const rx = Math.min(c.laneW * 0.4, 54, (W / LANES) * 0.44);
-      const hBase = Math.min(92, (40 + 30 * fs) * intensity);
+      const hBase = Math.min(150, (40 + 30 * fs) * intensity * (activeHold ? 1 + 0.7 * whammyFx() : 1));
       for (const [off, wMul, hMul, seed] of [[-0.48, 0.62, 0.72, 1.3], [0, 0.85, 1, 0], [0.48, 0.62, 0.8, 2.6]] as const) {
         const sway = Math.sin(now / 110 + lane * 2.1 + seed) * rx * 0.16;
         const flick = 0.88 + 0.12 * Math.sin(now / 67 + seed * 3 + lane);
@@ -4235,7 +4336,7 @@ function draw(now: number): void {
     ctx.restore();
   }
 
-  // Receptor ASDFG: ukuran dibatasi agar selalu muat viewport.
+  // Receptor tanpa huruf: ukuran dibatasi agar selalu muat viewport.
   // Pas kena receptor MENGHENTAK: gepeng melebar (squash) lalu memantul
   // balik berosilasi reda — "tas!" terasa di tombolnya.
   for (let lane = 0; lane < LANES; lane++) {
@@ -4307,11 +4408,6 @@ function draw(now: number): void {
     ctx.ellipse(c.x - rx * 0.34, c.y - ry * 0.44, Math.max(0.1, rx * 0.2), Math.max(0.1, ry * 0.18), -0.4, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(255,255,255,0.4)";
     ctx.fill();
-    ctx.fillStyle = down || glow > 0.12 ? "#101016" : "#fff";
-    ctx.font = `900 ${Math.round(Math.min(24, rxBase * 0.72 * (1 + 0.18 * Math.max(0, punch))))}px Inter, system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(LANE_KEYS[lane]!, c.x, c.y + 1);
   }
   // Ledakan hit "tas tas tas": flash radial + shockwave dobel mengembang
   // cepat + cincin receptor. Semua additive, fade <450ms.
@@ -4660,9 +4756,12 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "BracketLeft") { setSyncOffsetMs(syncOffsetMs - 50, true); return; }
     if (e.code === "BracketRight") { setSyncOffsetMs(syncOffsetMs + 50, true); return; }
   }
-  if ((e.code === "ShiftRight" || e.code === "Enter") && phase === "playing" &&
+  if (e.code === "ShiftRight" && phase === "playing" &&
       laneDown.some(Boolean)) { strumHit(e.timeStamp); return; }
-  if (e.code === "Escape" || e.code === "KeyP") {
+  // Enter = tombol Start keyboard: jeda saat main, lanjut saat jeda
+  // (countdown yang sama dengan tombol layar). Esc/P tetap jalan.
+  if (e.code === "Escape" || e.code === "KeyP" || e.code === "Enter") {
+    if (e.code === "Enter") e.preventDefault();
     if (phase === "playing" || phase === "countdown") pauseGame();
     else if (phase === "paused") resumeGame();
     return;
@@ -4731,6 +4830,8 @@ function pollGamepad(): void {
       padPrevStrumDown = false;
       padPrevStar = false;
       padPrevStarButtons = [];
+      padPrevPause = false;
+      whammyPrevAxes = [];
       padAxisBaseline = [];
       padPrevTilt = false;
       lastPadSnapshotTs = -1;
@@ -4759,6 +4860,25 @@ function pollGamepad(): void {
   if (pad.timestamp > 0 && pad.timestamp === lastPadSnapshotTs) return;
   lastPadSnapshotTs = pad.timestamp;
   const eventMs = pad.timestamp > 0 ? pad.timestamp : performance.now();
+  // Tombol Start (slot Pause, default tombol 9, bisa diremap):
+  // jeda saat main, lanjut countdown saat jeda, batal countdown
+  // balik ke jeda. Sama persis dengan Esc/P/Enter dan tombol layar.
+  const pauseDown = padInputDownHyst(pad, padMapping.pause, padPrevPause);
+  if (pauseDown && !padPrevPause &&
+      (phase === "playing" || phase === "countdown" || phase === "paused")) {
+    padPrevPause = pauseDown;
+    // Sinkronkan state prev supaya pencetan bersamaan tidak bocor
+    // jadi lane/strum sesudah jeda/resume.
+    for (let lane = 0; lane < LANES; lane++) {
+      padPrevLanes[lane] = padInputDownHyst(pad, padMapping.lanes[lane]!, padPrevLanes[lane]!);
+    }
+    padPrevStrumUp = padInputDownHyst(pad, padMapping.strumUp, padPrevStrumUp);
+    padPrevStrumDown = padInputDownHyst(pad, padMapping.strumDown, padPrevStrumDown);
+    whammyPrevAxes = [...pad.axes];
+    if (phase === "paused") resumeGame(); else pauseGame();
+    return;
+  }
+  padPrevPause = pauseDown;
   // Edge detection curr && !prev, hysteresis value >0.20 / lepas <=0.12.
   for (let lane = 0; lane < LANES; lane++) {
     const down = padInputDownHyst(pad, padMapping.lanes[lane]!, padPrevLanes[lane]!);
@@ -4774,14 +4894,14 @@ function pollGamepad(): void {
   padPrevStrumDown = strumDown;
   // ⭐ Star Power dari stick, tiga jalan:
   // 1) tombol/axis hasil mapping slot Star Power,
-  // 2) tombol Select/Start (8/9) kalau slot belum di-map,
+  // 2) tombol Select (8) kalau slot belum di-map (9 = Start/Pause),
   // 3) MIRINGKAN stick/gitar: axis yang tidak ke-map menyimpang jauh
   //    dari posisi istirahatnya (baseline saat stick terdeteksi).
   const starDown = padInputDownHyst(pad, padMapping.starPower, padPrevStar);
   if (starDown && !padPrevStar) activateStarPower();
   padPrevStar = starDown;
   if (!padMapping.starPower) {
-    for (const idx of [8, 9]) {
+    for (const idx of [8]) {
       const btn = pad.buttons[idx];
       const down = !!btn && (btn.pressed || btn.value > 0.5);
       if (down && !padPrevStarButtons[idx]) activateStarPower();
@@ -4790,16 +4910,32 @@ function pollGamepad(): void {
   }
   if (!padAxisBaseline.length) padAxisBaseline = [...pad.axes];
   const mappedAxes = new Set(
-    [...padMapping.lanes, padMapping.strumUp, padMapping.strumDown, padMapping.starPower]
+    [...padMapping.lanes, padMapping.strumUp, padMapping.strumDown, padMapping.starPower, padMapping.pause]
       .filter((i): i is PadInput => !!i && i.type === "axis")
       .map((i) => i.index),
   );
+  // Whammy: perubahan sumbu analog yang tidak ke-map = goyangan.
+  // Bukan pencetan lane/strum, cuma menaikkan energi efek hold.
+  if (whammyPrevAxes.length === pad.axes.length) {
+    let move = 0;
+    pad.axes.forEach((v, i) => {
+      if (mappedAxes.has(i)) return;
+      const d = Math.abs(v - whammyPrevAxes[i]!);
+      if (d > 0.004) move += d;
+    });
+    // Goyangan di luar Star Power tidak disimpan jadi energi,
+    // supaya tidak meledak jadi gelombang saat mode biru menyala.
+    if (move > 0 && starActive) whammyEnergy = Math.min(1, whammyEnergy + move * 1.4);
+  }
+  whammyPrevAxes = [...pad.axes];
   let tilted = false;
   pad.axes.forEach((v, i) => {
     if (mappedAxes.has(i)) return;
     if (Math.abs(v - (padAxisBaseline[i] ?? 0)) > 0.78) tilted = true;
   });
-  if (tilted && !padPrevTilt && performance.now() - lastTiltAt > 900) {
+  // Goyangan whammy saat hold aktif jangan ikut memicu Star Power.
+  const anyHolding = notes.some((n) => n.holding && laneDown[n.lane]);
+  if (tilted && !anyHolding && !padPrevTilt && performance.now() - lastTiltAt > 900) {
     lastTiltAt = performance.now();
     activateStarPower();
   }
@@ -5145,6 +5281,7 @@ requestAnimationFrame(frame);
   get audioState() { return actx ? actx.state : "none"; },
   get fx() { return { particles: particles.length, shockwaves: shockwaves.length, flashes: flashes.length, flames: flames.length, ghosts: hitGhosts.length, judge: judgeText, reducedMotion }; },
   get star() { return { meter: starMeter, active: starActive, activations: starActivations, multiplier: multiplier() }; },
+  get whammy() { return { energy: whammyEnergy, fx: whammyFx() }; },
   get solo() { return { start: soloStart, end: soloEnd, hits: soloHits, total: soloTotal, state: soloState, pct: soloPct, bonus: soloBonus }; },
   get encore() { return { start: encoreStart, active: encoreActive }; },
   get fireworks() { return fireworks.length; },
