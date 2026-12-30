@@ -22,9 +22,13 @@ const AUDIO_EXT = /\.(ogg|opus|mp3|wav|flac|m4a)$/i;
 // durasi >20 menit, atau judul/metadata menandai paket album/game.
 export const MAX_SONG_MS = 20 * 60 * 1000;
 const ALBUM_PACK_RE = /\b(full album|album pack|song pack|mega ?pack|setlist|discography|recharted|rock band|guitar hero)\b/i;
-export function isAlbumPack({ name = "", album = "", packName = "", songLengthMs = null } = {}) {
+export function isAlbumPack({ name = "", album = "", packName = "", songLengthMs = null, driveChartIsPack = false } = {}) {
   if (songLengthMs && Number(songLengthMs) > MAX_SONG_MS) return true;
-  if (packName) return true;
+  // packName saja bukan paket album: chart satuan Harmonix/Neversoft
+  // ber-packName "Rock Band 2 DLC" / "Guitar Hero: Warriors of Rock DLC"
+  // dan driveChartIsPack=false. Menyaringnya menyembunyikan chart resmi
+  // Welcome to the Black Parade, menyisakan chart lain saja.
+  if (driveChartIsPack) return true;
   return ALBUM_PACK_RE.test(String(name)) || /\(album\)/i.test(String(name));
 }
 const STEM_NAMES = [
@@ -235,6 +239,7 @@ function publicEntry(meta, cached) {
     audioBytes: meta.audioBytes || null,
     packageBytes: meta.packageBytes || null,
     songLengthMs: meta.songLengthMs || null,
+    delayMs: meta.delayMs ?? null,
     difficulties: chartDifficulties(meta),
     audioName: meta.audioName,
     merged: meta.merged,
@@ -282,6 +287,8 @@ export async function searchEnchor(query) {
         .filter((n) => n.instrument === "guitar")
         .map((n) => n.difficulty),
       packName: c.packName || null,
+      driveChartIsPack: !!c.driveChartIsPack,
+      delayMs: Number(c.delay) || 0,
       cached: !!readCacheMeta(c.md5),
       chartUrl: readCacheMeta(c.md5) ? `/api/enchor/cache/${c.md5}/chart` : null,
       audioUrl: readCacheMeta(c.md5) ? `/api/enchor/cache/${c.md5}/audio` : null,
@@ -293,7 +300,7 @@ export async function searchEnchor(query) {
 const downloadInFlight = new Map();
 const downloadJobs = new Map();
 
-export async function downloadEnchorChart({ md5, hasVideoBackground, name, artist, charter, songLengthMs, difficulties }, onProgress = () => {}) {
+export async function downloadEnchorChart({ md5, hasVideoBackground, name, artist, charter, songLengthMs, difficulties, delayMs }, onProgress = () => {}) {
   if (!/^[0-9a-f]{32}$/.test(md5 || "")) throw err("md5 chart tidak valid.", 400);
   const existing = readCacheMeta(md5);
   if (existing) {
@@ -354,6 +361,9 @@ export async function downloadEnchorChart({ md5, hasVideoBackground, name, artis
         packageBytes: buf.length,
         audioBytes: fs.statSync(path.join(tmpDir, audioName)).size,
         songLengthMs: Number(metadata.song_length || songLengthMs || 0) || null,
+        // delay song.ini (ms): offset chart terhadap audio paket.
+        // Diabaikan = chart bergeser sebesar delay-nya.
+        delayMs: Number(metadata.delay ?? delayMs ?? 0) || 0,
         difficulties: Array.isArray(difficulties) ? difficulties : [],
         downloadedAt: Date.now(),
       };

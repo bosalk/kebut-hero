@@ -2660,7 +2660,13 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
         tick += readVlq();
         if (p >= end) break;
         let status = bytes[p]!;
-        if (status & 0x80) { p++; running = status; } else status = running;
+        // Running status HANYA dari pesan channel. Meta/sysex (0xff/0xf0,
+        // penanda phrase/tap Guitar Hero) tidak boleh menimpanya: note
+        // sesudah sysex di chart GH/Clone Hero memakai running status
+        // channel sebelumnya. Menimpanya membuat parser desync total
+        // sesudah sysex pertama (Welcome to the Black Parade Neversoft:
+        // note berhenti di 15,9 dtk dari audio 312 dtk).
+        if (status & 0x80) { p++; if (status < 0xf0) running = status; } else status = running;
         if (status === 0xff) {
           const type = bytes[p++]!;
           const mlen = readVlq();
@@ -2674,7 +2680,13 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
           p += mlen;
           if (type === 0x2f) break;
         } else if (status === 0xf0 || status === 0xf7) {
-          p += readVlq();
+          // JANGAN p += readVlq(): nilai lama p dibaca sebelum readVlq
+          // jalan, jadi p mendarat di byte 0xf7 penutup sysex dan byte
+          // itu terbaca sebagai delta 15232 tick. Tiap sysex menggeser
+          // semua note sesudahnya (Black Parade: +15232 tick di sysex
+          // pertama, makin parah tiap penanda phrase berikutnya).
+          const slen = readVlq();
+          p += slen;
         } else {
           const kind = status & 0xf0;
           const d1 = bytes[p++]!;
@@ -2793,13 +2805,17 @@ interface EnchorResult {
   audioBytes?: number | null;
   packageBytes?: number | null;
   packName?: string | null;
+  driveChartIsPack?: boolean;
+  delayMs?: number | null;
 }
 
 // Paket album/setlist multi-lagu tidak ditampilkan sebagai lagu satuan.
 const ALBUM_PACK_RE = /\b(full album|album pack|song pack|mega ?pack|setlist|discography|recharted|rock band|guitar hero)\b/i;
 function isAlbumPack(r: EnchorResult): boolean {
   if (r.songLengthMs && r.songLengthMs > 20 * 60 * 1000) return true;
-  if (r.packName) return true;
+  // packName DLC resmi bukan paket album (driveChartIsPack=false);
+  // menyaringnya menyembunyikan chart Harmonix/Neversoft satuan.
+  if (r.driveChartIsPack) return true;
   return ALBUM_PACK_RE.test(r.name || "") || /\(album\)/i.test(r.name || "");
 }
 
@@ -2951,6 +2967,7 @@ async function playEnchorChart(r: EnchorResult, statusEl2?: HTMLElement): Promis
           name: cleanDisplay(r.name), artist: cleanDisplay(r.artist), charter: cleanDisplay(r.charter),
           songLengthMs: r.songLengthMs || null,
           difficulties: r.difficulties || [],
+          delayMs: r.delayMs ?? null,
         }),
         signal,
       }), 30000, "Backend lokal tidak menjawab dalam 30 detik. Pastikan game jalan pakai npm run dev, lalu coba lagi.");
@@ -3013,6 +3030,13 @@ async function playEnchorChart(r: EnchorResult, statusEl2?: HTMLElement): Promis
       ? parseDotChart(new TextDecoder().decode(chartBuf), chartName)
       : parseMidi(chartBuf, chartName);
     if (!isCurrentLoad(seq)) return false;
+    // Offset paket: delay song.ini (ms) dari metadata .sng/search.
+    // .chart Offset yang sama persis dengan delay tidak dihitung dobel.
+    const delaySec = (entry.delayMs ?? r.delayMs ?? 0) / 1000;
+    if (delaySec && Math.abs(chart.fileOffset - delaySec) > 0.001) {
+      chart.fileOffset += delaySec;
+      if (chart.beatGrid) chart.beatGrid.beats = chart.beatGrid.beats.map((b) => b + delaySec);
+    }
     setImportedChart(chart);
     $("clearChart").classList.remove("hidden");
     const audioBuf = await withTimeout(
@@ -3027,6 +3051,26 @@ async function playEnchorChart(r: EnchorResult, statusEl2?: HTMLElement): Promis
       180000,
       "Decode audio melewati 3 menit dan dihentikan. Lagunya terlalu panjang/besar untuk dimuat, pilih lagu satuan lain.");
     if (!isCurrentLoad(seq)) return false;
+    // Validasi chart vs audio paket: note terakhir jauh sebelum audio
+    // habis = chart rusak/versi audio lain, jangan dimainkan diam-diam.
+    if (importedChart && fileBuffer) {
+      const { raw } = pickVariant(importedChart);
+      const lastEnd = raw.length
+        ? Math.max(...raw.map((n) => n.time + n.hold)) + importedChart.fileOffset : 0;
+      const dur = fileBuffer.duration;
+      if (dur > 60 && lastEnd < dur * 0.5 && dur - lastEnd > 60) {
+        throw new Error(
+          `Chart ${entry.name} [${cleanDisplay(entry.charter)}] tidak cocok dengan audionya: ` +
+          `note terakhir ${Math.round(lastEnd)} dtk, audio ${Math.round(dur)} dtk. ` +
+          `Pilih chart lain untuk lagu ini.`);
+      }
+      if (lastEnd > dur + 15 && lastEnd > dur * 1.1) {
+        throw new Error(
+          `Chart ${entry.name} [${cleanDisplay(entry.charter)}] melewati audionya: ` +
+          `note terakhir ${Math.round(lastEnd)} dtk, audio ${Math.round(dur)} dtk. ` +
+          `Pilih chart lain untuk lagu ini.`);
+      }
+    }
     setLoadStage("Siap, mulai main…", 100);
     void refreshEnchorCache();
     startGame("enchor");
