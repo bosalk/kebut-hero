@@ -1,3 +1,4 @@
+import { LaneFx } from "./laneFx";
 import * as THREE from "three";
 
 // Highway WebGL 3D (Three.js) — HANYA visual. Modul ini membaca state
@@ -164,6 +165,7 @@ export class Highway3D {
   private boardKey = "";
   private notes: NoteMesh[] = [];
   private receptors: ReceptorMesh[] = [];
+  private laneFx: LaneFx[] = [];
   private frets: Array<THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>> = [];
   private studs: Array<THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>> = [];
   private railGlowMats: THREE.MeshBasicMaterial[] = [];
@@ -270,6 +272,7 @@ export class Highway3D {
       group.renderOrder = 6;
       this.scene.add(group);
       this.receptors.push({ group, letter, disc, ring, glow });
+      this.laneFx.push(new LaneFx(this.scene, LANE_COLORS[lane]!));
     }
     const fretGeo = new THREE.PlaneGeometry(1, 1);
     for (let i = 0; i < MAX_FRETS; i++) {
@@ -618,6 +621,12 @@ export class Highway3D {
       rec.ring.material.emissiveIntensity = 0.75 + glowK * 1.5 + (down ? 0.5 : 0);
       rec.glow.scale.set(rx * (3.1 + glowK * 1.4), ry * (3.1 + glowK * 1.4), 1);
       rec.glow.material.opacity = glowK * 0.8;
+      const fx = this.laneFx[lane]!;
+      fx.update(rec.group.position, rx, state.now, hitAge, down, state.reducedMotion);
+      // Tombol amblas dan agak gepeng saat ditekan.
+      rec.group.position.y -= fx.press * ry * 0.16;
+      rec.group.scale.y *= 1 - fx.press * 0.14;
+      rec.group.scale.x *= 1 + fx.press * 0.05;
     });
 
     this.renderer.render(this.scene, this.camera);

@@ -1,6 +1,7 @@
 import "./style.css";
 import { WebGpuFx, FX_GLOW, FX_FLAME, FX_STAR, FX_RING, FX_STREAK, type GpuFxItem } from "./webgpuFx";
 import { Guitarist3D } from "./guitarist3d";
+import { Band3D } from "./band3d";
 
 // KEBUT HERO — rhythm gitar 5 lane.
 // Lagu: demo sintetis, file lokal (drag-drop), atau URL YouTube yang
@@ -554,54 +555,18 @@ function spawnHitFx(lane: number, big = false, milestone = false): void {
   // total — pemain tidak tahu kena atau belum.
   const now = performance.now();
   const c = getLaneCenter(lane, 1);
-  const fs = fireScale();
   const laneColor = LANE_COLORS[lane]!;
   hitGhosts.push({ lane, born: now, color: laneColor });
   if (hitGhosts.length > 16) hitGhosts = hitGhosts.slice(-16);
   rings.push({ lane, born: now, color: laneColor });
   if (rings.length > 14) rings = rings.slice(-14);
-  // Shockwave dobel: gelombang pertama cepat, kedua menyusul 70ms —
-  // terasa "tas!" menghentak, bukan cincin pelan.
+  // Efek kena dibuat ringkas: satu cincin, kilatan kecil, api pendek.
   const baseR = Math.max(46, Math.min(c.laneW * 0.62, 68));
-  shockwaves.push({ x: c.x, y: c.y, born: now, color: "#ffffff", maxR: baseR * (milestone ? 3.6 : big ? 3.0 : 2.5), delay: 0 });
-  shockwaves.push({ x: c.x, y: c.y, born: now, color: milestone ? "#ffb340" : laneColor, maxR: baseR * (milestone ? 2.8 : big ? 2.3 : 1.9), delay: 80 });
+  shockwaves.push({ x: c.x, y: c.y, born: now, color: laneColor, maxR: baseR * (big ? 1.5 : 1.2), delay: 0 });
   if (shockwaves.length > 24) shockwaves = shockwaves.slice(-24);
-  // Flash radial sesaat di receptor.
-  flashes.push({ x: c.x, y: c.y, born: now, color: milestone ? "#ffd76a" : laneColor, maxR: baseR * (milestone ? 3.2 : big ? 2.6 : 2.1) });
+  flashes.push({ x: c.x, y: c.y, born: now, color: laneColor, maxR: baseR * (milestone ? 1.4 : 1.1) });
   if (flashes.length > 12) flashes = flashes.slice(-12);
-  // Semburan api menyembur naik dari receptor.
-  spawnFlames(c.x, c.y - 4, Math.round((milestone ? 42 : big ? 30 : 22) * fs), 52, (milestone ? 330 : big ? 280 : 230) * fs, (milestone ? 14 : big ? 12 : 10) * fs, starActive, laneColor);
-  // Percikan streak: garis cepat menyembur ke atas menyebar.
-  const sparks = Math.round((milestone ? 48 : big ? 36 : 28) * (gpuFx.active ? 1.7 : 1));
-  for (let i = 0; i < sparks; i++) {
-    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
-    const sp = 120 + Math.random() * (milestone ? 380 : big ? 300 : 220);
-    particles.push({
-      x: c.x + (Math.random() - 0.5) * 30, y: c.y,
-      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-      born: now, life: 450 + Math.random() * 400,
-      r: 2 + Math.random() * 3,
-      color: Math.random() < 0.4 ? "#ffffff" : laneColor,
-      kind: "spark", rot: a, vr: 0,
-    });
-  }
-  // Bintang sparkle berputar beterbangan dari receptor.
-  const stars = Math.round((milestone ? 26 : big ? 20 : 15) * (gpuFx.active ? 1.6 : 1));
-  for (let i = 0; i < stars; i++) {
-    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
-    const sp = 60 + Math.random() * (milestone ? 260 : big ? 200 : 150);
-    particles.push({
-      x: c.x + (Math.random() - 0.5) * 34, y: c.y - 4,
-      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40,
-      born: now, life: 650 + Math.random() * 450,
-      r: 7 + Math.random() * (milestone ? 12 : 10),
-      color: Math.random() < 0.5 ? "#ffd76a" : Math.random() < 0.5 ? "#ffffff" : laneColor,
-      kind: "star", rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 14,
-    });
-  }
-  const particleCap = gpuFx.active ? 980 : 420;
-  if (particles.length > particleCap) particles = particles.slice(-particleCap);
-  kickShake(milestone ? 4.2 : big ? 2.2 : 1.1);
+  spawnFlames(c.x, c.y - 4, big ? 7 : 5, 30, 110, 7, starActive, laneColor);
 }
 
 // Teks kombo besar meledak tiap kelipatan 10 (lebih besar di 25/50/75…)
@@ -638,6 +603,7 @@ function showBanner(text: string, kind: "star" | "solo" | "encore" | "bonus"): v
   bannerEl.classList.add("show");
 }
 function spawnStarConfetti(count: number, colors: string[]): void {
+  count = Math.ceil(count / 4);
   const now = performance.now();
   const top = getHighwayBounds(0.3);
   for (let i = 0; i < count; i++) {
@@ -4699,6 +4665,7 @@ function drawGraffitiStage(now: number, beatPulse: number): void {
     else drawDarkStageWall(g, beatPulse);
     stageCacheKey = key;
   }
+  if (bandShown()) { ctx.fillStyle = "#08060f"; ctx.fillRect(0, 0, W, H); return; }
   ctx.drawImage(stageCache, 0, 0, W, H);
   if (SHOW_GUITARIST && !guitarist3d.ready) drawHeroGuitarist(now, beatPulse);
 
@@ -4727,6 +4694,9 @@ function drawGraffitiStage(now: number, beatPulse: number): void {
   }
 }
 
+const bandCanvas = document.getElementById("band3d") as HTMLCanvasElement;
+const band3d = new Band3D(bandCanvas);
+const bandShown = (): boolean => bandCanvas.classList.contains("show");
 function draw(now: number): void {
   // Whammy mereda halus (~0,6 dtk) kalau analog berhenti digoyang;
   // fase gelombang jalan makin cepat ikut energi goyangan.
@@ -4782,6 +4752,7 @@ function draw(now: number): void {
   // Panggung kartun rock: dinding graffiti, speaker kiri, gitaris
   // besar kanan, penonton bawah — highway digambar di atasnya.
   drawGraffitiStage(now, beatPulse);
+  if (bandShown()) ctx.drawImage(bandCanvas, 0, 0, W, H);
   const t = phase === "menu" || phase === "over" ? -10 : visualSongTime();
   const approach = DIFF[difficulty].speed;
 
@@ -6349,7 +6320,21 @@ function frame(now: number): void {
   }
   pausedFrameDrawn = phase === "paused";
   updateGameplay();
+  band3d.render({
+    now,
+    bpm: null,
+    beatPhase: phase === "playing" || phase === "paused" || phase === "countdown"
+      ? beatPhaseAt(songTime() - syncOffsetMs / 1000) : now / 620,
+    combo,
+    missAt: guitaristMissAt,
+    playing: phase === "playing",
+    paused: phase === "paused" || phase === "countdown",
+    visible: phase === "playing" || phase === "countdown" || phase === "paused",
+    reducedMotion,
+    fxLight: false,
+  });
   draw(now);
+  document.getElementById("guitarist3d")!.style.visibility = bandShown() ? "hidden" : ""; // jangan dobel sama band
   if (SHOW_GUITARIST) guitarist3d.render({
     now,
     beatPhase: phase === "playing" || phase === "paused" || phase === "countdown"
