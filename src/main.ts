@@ -232,64 +232,121 @@ ui.innerHTML = `
     <div id="comboBurst"></div>
   </div>
   <div class="panel enter" id="menu">
-    <h1>KEBUT<br>HERO</h1>
-    <p class="sub">Game rhythm gitar 5 lane. Note jatuh, pencet tombolnya pas di garis.</p>
-    <div class="keys">${LANE_KEYS.map((k, i) => `<div class="key" style="color:${LANE_COLORS[i]};border-color:${LANE_COLORS[i]}">${k}</div>`).join("")}</div>
-    <div class="row">
-      <select id="difficulty">
-        <option value="easy">Easy</option>
-        <option value="medium" selected>Medium</option>
-        <option value="hard">Hard</option>
-        <option value="expert">Expert</option>
-        <option value="brutal">Brutal</option>
-      </select>
-      <button class="btn" id="playDemo">▶ LAGU DEMO</button>
-      <button class="btn alt" id="pickFile">🎵 LAGU SENDIRI</button>
-      <input type="file" id="fileInput" accept="audio/*" class="hidden" />
+    <div class="menuShell">
+      <!-- Layar 1: Lobi -->
+      <section class="screen" id="screenLobby">
+        <header class="menuHead"><h1>KEBUT HERO</h1></header>
+        <p class="lobbyTag">Pilih lagu. Pilih kesulitan. Gas.</p>
+        <div class="keys lobbyKeys" aria-hidden="true">
+          <span class="key" style="color:#37e08b;border-color:#37e08b">A</span>
+          <span class="key" style="color:#ff4757;border-color:#ff4757">S</span>
+          <span class="key" style="color:#ffd32a;border-color:#ffd32a">D</span>
+          <span class="key" style="color:#2e9bff;border-color:#2e9bff">F</span>
+          <span class="key" style="color:#ff8c2e;border-color:#ff8c2e">G</span>
+        </div>
+        <nav class="lobbyNav">
+          <button class="btn lobbyBtn main" id="lobbyPlay" type="button">▶ MAIN</button>
+          <button class="btn alt lobbyBtn" id="lobbyPlaylist" type="button">PLAYLIST (0)</button>
+          <button class="btn alt lobbyBtn" id="lobbyMore" type="button">LAINNYA</button>
+        </nav>
+      </section>
+
+      <!-- Layar 2: Pilih lagu -->
+      <section class="screen hidden" id="screenSongs">
+        <div class="screenHead">
+          <button class="btn alt small backBtn" id="songsBack" type="button">← Lobi</button>
+          <h2>Pilih Lagu</h2>
+        </div>
+        <div class="browseChips" id="browseChips"></div>
+        <p class="note" id="enchorStatus"></p>
+        <div id="enchorResults" class="enchorResults songList"></div>
+      </section>
+
+      <!-- Layar 2b: Playlist -->
+      <section class="screen hidden" id="screenPlaylist">
+        <div class="screenHead">
+          <button class="btn alt small backBtn" id="playlistBack" type="button">← Lobi</button>
+          <h2><span id="playlistToggle">Playlist (0)</span></h2>
+        </div>
+        <div id="playlistList" class="enchorResults songList"></div>
+        <p class="note" id="playlistStatus"></p>
+      </section>
+
+      <!-- Layar 3: Pilih kesulitan + PLAY -->
+      <section class="screen hidden" id="screenDiff">
+        <div class="screenHead">
+          <button class="btn alt small backBtn" id="diffBack" type="button">← Lagu</button>
+          <h2 id="selectedSongTitle"></h2>
+        </div>
+        <p class="note" id="diffNote"></p>
+        <div class="diffChoices" id="diffChoices"></div>
+        <button class="btn bigPlay hidden" id="selectedPlay" type="button">▶ PLAY</button>
+      </section>
+
+      <!-- Layar memuat -->
+      <section class="screen hidden" id="loadPanel" aria-live="polite">
+        <h2 id="loadTitle">Memuat lagu…</h2>
+        <div class="loadBarWrap"><div class="loadBar" id="loadBar"></div></div>
+        <p class="note" id="loadStage">Menyiapkan…</p>
+        <div class="loadBtns">
+          <button class="btn alt small hidden" id="loadContinue" type="button">Tetap lanjutkan</button>
+          <button class="btn alt small" id="loadCancel" type="button">✕ Batal</button>
+        </div>
+      </section>
+
+      <!-- Layar Lainnya -->
+      <section class="screen hidden" id="screenMore">
+        <div class="screenHead">
+          <button class="btn alt small backBtn" id="moreBack" type="button">← Lobi</button>
+          <h2>Lainnya</h2>
+        </div>
+        <div class="moreBody">
+          <h3 class="moreLabel">Sinkronisasi</h3>
+          <label class="offsetCtl">Offset
+            <input type="range" id="offsetSlider" min="-500" max="500" step="5" value="0" />
+            <span id="offsetValue">0 ms</span>
+          </label>
+          <h3 class="moreLabel">Link YouTube</h3>
+          <div class="menuPlayRow">
+            <input type="url" id="ytUrl" placeholder="Tempel link YouTube…" />
+            <button class="btn alt small" id="ytPlay" type="button">▶ Ambil Lagu</button>
+          </div>
+          <p class="note" id="backendStatus">Mengecek backend lokal…</p>
+          <div id="ytChoices" class="enchorResults"></div>
+          <h3 class="moreLabel">File &amp; chart</h3>
+          <div class="menuActions">
+            <button class="btn alt small" id="playDemo" type="button">▶ Lagu Demo</button>
+            <button class="btn alt small" id="pickFile" type="button">🎵 Lagu Sendiri</button>
+            <input type="file" id="fileInput" accept="audio/*" class="hidden" />
+            <button class="btn alt small" id="pickChart" type="button">🎼 Import Chart</button>
+            <input type="file" id="chartInput" accept=".json,.chart,.mid,.midi" class="hidden" />
+            <button class="btn alt small hidden" id="clearChart" type="button">✕ Hapus chart</button>
+          </div>
+          <p class="note" id="chartStatus"></p>
+          <h3 class="moreLabel">Cari chart Enchor</h3>
+          <div class="menuPlayRow">
+            <input type="search" id="enchorQuery" placeholder="Cari lagu / artis…" />
+            <button class="btn alt small" id="enchorSearch" type="button">🔎 Cari</button>
+          </div>
+          <h3 class="moreLabel">Stick &amp; latency</h3>
+          <div class="menuActions">
+            <button class="btn alt small" id="calibrateStick" type="button">🎸 Mapping Stick</button>
+            <button class="btn alt small" id="calibrateLatency" type="button">⏱ Kalibrasi Latency</button>
+          </div>
+          <p class="note" id="status"></p>
+          <div class="menuMeta">
+            <span id="padStatus">🎸 Stick belum terdeteksi</span>
+            <span id="gpuStatus">⚡ WebGPU FX: mengecek…</span>
+            <span id="latencyInfo"></span>
+          </div>
+        </div>
+        </div>
+      </section>
     </div>
-    <div class="ytBox">
-      <div class="ytTitle">▶ MODE YOUTUBE (backend lokal)</div>
-      <input type="url" id="ytUrl" placeholder="Tempel link YouTube lagu rock di sini…" />
-      <p class="note" id="backendStatus">Mengecek backend lokal (yt-dlp + ffmpeg)…</p>
-      <div class="row ytRow">
-        <label>Kepadatan
-          <select id="density">
-            <option value="santai">Santai</option>
-            <option value="normal" selected>Normal</option>
-            <option value="brutal">Brutal</option>
-          </select>
-        </label>
-        <label>Offset <input type="range" id="offsetSlider" min="-500" max="500" step="5" value="0" />
-          <span id="offsetValue">0 ms</span></label>
-      </div>
-      <div class="row ytRow">
-        <button class="btn" id="ytPlay" type="button">▶ AMBIL &amp; MAIN</button>
-        <button class="btn alt small" id="pickChart" type="button">🎼 IMPORT CHART (JSON/.chart/MIDI)</button>
-        <input type="file" id="chartInput" accept=".json,.chart,.mid,.midi" class="hidden" />
-        <button class="btn alt small hidden" id="clearChart" type="button">✕ Hapus chart</button>
-      </div>
-      <p class="note" id="chartStatus">Chart riff: onset + pitch-tracking melodi gitar dari audio aslinya — lane naik/turun mengikuti nada riff, nada yang ditahan panjang jadi note panjang, nada pendek tetap bulet. Import file chart kalau punya pola note sendiri.</p>
-      <p class="note">Backend lokal (satu perintah <b>npm run dev</b>) mengambil audio pakai
-      yt-dlp + ffmpeg ke cache lokal. Note lahir dari ketukan lagunya, bukan acak.
-      Saat main: <b>[ ]</b> geser offset ±50 ms. File lagu lokal bisa di-<b>drag-drop</b> ke sini.</p>
-    </div>
-    <div class="row">
-      <button class="btn alt" id="calibrateStick" type="button">🎸 MAPPING STICK</button>
-      <button class="btn alt" id="calibrateLatency" type="button">⏱ KALIBRASI LATENCY</button>
-    </div>
-    <p class="note" id="gpuStatus">⚡ WebGPU FX: mengecek…</p>
-    <p class="note" id="padStatus">🎸 Stick belum terdeteksi — colok stick/gitar USB lalu tekan tombol apa saja.</p>
-    <p class="note" id="latencyInfo">⏱ Delay: stick dibaca tiap ~4 ms di luar render; latency audio dikoreksi otomatis pas lagu mulai.</p>
-    <p class="note">Keyboard <b>A S D F G</b> (atau 1–5), klik/sentuh lane, atau stick gitar USB.
-    Note panjang ditahan; pas <b>Star Power biru</b> aktif, goyang analog stick buat whammy. <b>Esc/P/Enter</b> atau tombol <b>Start</b> stick jeda/lanjut. Note <b style="color:#57c8ff">biru berbintang ⭐</b>
-    ngisi meter Star Power — kalau sudah setengah, pencet <b>Space</b> atau
-    <b>miringkan stick/gitar</b> buat skor dobel + layar biru berapi!</p>
-    <p class="note" id="status"></p>
   </div>
   <div id="ytControls" class="hidden">
     <button class="mini" id="offsetMinus" type="button">Offset −50ms [</button>
     <button class="mini" id="offsetPlus" type="button">Offset +50ms ]</button>
-    <button class="mini" id="densityBtn" type="button">Kepadatan: Normal</button>
     <button class="mini" id="ytRestart" type="button">↺ Ulang</button>
     <button class="mini" id="ytStick" type="button">🎸 Stick</button>
     <button class="mini" id="ytExit" type="button">✕ Menu</button>
@@ -342,7 +399,7 @@ ui.innerHTML = `
     <div class="row pauseRow">
       <button class="btn" id="pauseResume" type="button">▶ LANJUT</button>
       <button class="btn alt" id="pauseRestart" type="button">↺ ULANG DARI AWAL</button>
-      <button class="btn alt" id="pauseQuit" type="button">✕ KELUAR KE MENU</button>
+      <button class="btn alt" id="pauseQuit" type="button">✕ KELUAR KE LOBI</button>
       <button class="btn alt" id="pauseLatency" type="button">⏱ KALIBRASI LATENCY</button>
     </div>
     <p class="note" id="pauseLatencyInfo"></p>
@@ -354,7 +411,7 @@ ui.innerHTML = `
     <div class="stats" id="overStats"></div>
     <div class="row">
       <button class="btn" id="again">MAIN LAGI</button>
-      <button class="btn alt" id="toMenu">MENU</button>
+      <button class="btn alt" id="toMenu">KEMBALI KE LOBI</button>
     </div>
   </div>`;
 
@@ -708,7 +765,7 @@ function enterScreen(el: HTMLElement): void {
   void el.offsetWidth; // restart animasi masuk
   el.classList.add("enter");
 }
-let lastSource: "demo" | "file" | "youtube" = "demo";
+let lastSource: "demo" | "file" | "youtube" | "enchor" = "demo";
 let fileBuffer: AudioBuffer | null = null;
 let fileName = "";
 
@@ -1081,12 +1138,20 @@ const DENSITY: Record<Density, {
   globalGap: number; laneGap: number; chordProb: number;
 }> = {
   santai: { label: "Santai", thresholdK: 1.9, floorPct: 0.86, globalGap: 0.30, laneGap: 0.38, chordProb: 0 },
-  normal: { label: "Normal", thresholdK: 1.55, floorPct: 0.74, globalGap: 0.155, laneGap: 0.24, chordProb: 0.35 },
-  brutal: { label: "Brutal", thresholdK: 1.28, floorPct: 0.6, globalGap: 0.10, laneGap: 0.16, chordProb: 0.55 },
+  normal: { label: "Normal", thresholdK: 1.45, floorPct: 0.70, globalGap: 0.14, laneGap: 0.20, chordProb: 0.35 },
+  brutal: { label: "Brutal", thresholdK: 1.20, floorPct: 0.55, globalGap: 0.09, laneGap: 0.13, chordProb: 0.55 },
 };
 let density: Density = "normal";
+// Kepadatan bukan pilihan terpisah lagi: auto-chart YouTube mengikuti
+// kesulitan (Easy=Santai, Medium/Hard=Normal, Expert/Brutal=Brutal).
+// Chart Enchor mengikuti varian kesulitannya sendiri.
+function syncDensityFromDifficulty(): void {
+  density = difficulty === "easy" ? "santai"
+    : difficulty === "expert" || difficulty === "brutal" ? "brutal" : "normal";
+}
 let analyzedRaw: RawNote[] = [];
 let lastAnalysisDebug: unknown = null; // hook tes: kandidat chart terakhir
+let lastGridShiftMs = 0; // hook tes: geseran fase grid terakhir
 // Beat grid lagu terakhir yang dianalisis: tempo + waktu tiap beat hasil
 // beat-tracking. Dipakai buat snap note ke subdivisi, garis fret, denyut
 // lampu/gitaris — semua mengikuti irama lagu aslinya.
@@ -1210,6 +1275,12 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
   const frames = Math.max(0, Math.floor((monoLen - FFT) / HOP));
   if (frames < 8) return [];
   const hopSec = HOP / sr;
+  // Timestamp frame = TENGAH jendela FFT, bukan awalnya. Spectral flux
+  // memuncak saat bunyi serangan berada di sekitar tengah jendela Hann
+  // (di situlah bobot jendela maksimum), jadi mencatat waktu frame di
+  // awal jendela membuat semua onset + beat grid sistematis lebih awal
+  // sebesar setengah jendela (~23 ms) sebelum snap bahkan dimulai.
+  const frameCenterSec = (FFT / 2) / sr;
   const binHz = sr / FFT;
   const bands: Array<[number, number]> = [[30, 180], [180, 2500], [2500, 9000]]; // bass, mid, high
   const bandBins = bands.map(([lo, hi]) => [
@@ -1310,22 +1381,41 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     const hi = Math.min(frames, f + winFrames);
     return (prefix[hi]! - prefix[lo]!) / Math.max(1, hi - lo);
   };
+  // Ambang LOKAL buat bagian sepi: floor global (persentil seluruh lagu)
+  // + gerbang energi maxLogE global membuat intro/verse pelan kalah dari
+  // reff keras — petikan bersih teng-tung di verse tidak pernah lolos.
+  // Floor efektif turun mengikuti rata-rata lokal (dibatasi bawah 35%
+  // floor global supaya noise di bagian hening tetap tertolak), dan
+  // gerbang energi memakai maksimum lokal ±2,5 dtk dengan lantai absolut
+  // maxLogE-3,6.
+  const floorEff = (f: number): number =>
+    Math.min(floor, Math.max(floor * 0.35, localMean(f) * 1.05));
+  const localMaxLogE = new Float32Array(frames);
+  {
+    const w = Math.max(16, Math.round(2.5 / hopSec));
+    for (let f = 0; f < frames; f++) {
+      let m = -Infinity;
+      const lo = Math.max(0, f - w), hi = Math.min(frames - 1, f + w);
+      for (let g = lo; g <= hi; g++) if (totalLogE[g]! > m) m = totalLogE[g]!;
+      localMaxLogE[f] = m;
+    }
+  }
 
   // Pass 1: kumpulkan kandidat onset + skor posisi spektral kontinu.
-  interface Cand { t: number; pos: number; midi: number; conf: number; hold: number; strong: boolean; pitchChange: boolean; dom: number; second: number; fb: number; fm: number; fh: number; sc: number }
+  interface Cand { t: number; pos: number; midi: number; conf: number; hold: number; strong: boolean; pitchChange: boolean; dom: number; second: number; fb: number; fm: number; fh: number; sc: number; sr: number; slot?: number }
   const cands: Cand[] = [];
   let lastCandAt = -9;
   let lastCandMidi = -1;
   for (let f = 2; f < frames - 2; f++) {
-    const t = f * hopSec;
+    let t = f * hopSec + frameCenterSec;
     if (t < 0.35 || t > buf.duration - 0.4) continue;
     // Frame serangan energinya masih rendah (jendela FFT baru kena
     // awal bunyi) padahal flux-nya paling besar — gerbang energi
     // harus lihat 2 frame berikutnya juga, kalau tidak nada yang
     // masuk dari sepi (termasuk nada tinggi panjang) hilang.
-    if (Math.max(totalLogE[f]!, totalLogE[f + 1]!, totalLogE[f + 2]!) < maxLogE - 2.2) continue;
+    if (Math.max(totalLogE[f]!, totalLogE[f + 1]!, totalLogE[f + 2]!) < Math.max(localMaxLogE[f]! - 2.2, maxLogE - 3.6)) continue;
     const sc = score[f]!;
-    const isOnset = sc >= floor && sc >= localMean(f) * cfg.thresholdK + 0.02 &&
+    const isOnset = sc >= floorEff(f) && sc >= localMean(f) * cfg.thresholdK + 0.02 &&
       sc >= score[f - 1]! && sc >= score[f + 1]! && sc >= score[f - 2]! && sc >= score[f + 2]!;
     // Riff legato/hammer-on: nada berubah jelas tanpa serangan baru.
     // Kalau pitch stabil bergeser >=3 semitone dari note terakhir dan
@@ -1339,8 +1429,21 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       midiDiff >= 3 && !octaveFlip && pitchConf[f]! > 0.35 &&
       Math.abs(pitchMidi[f + 1]! - midiNow) < 1.2 &&
       Math.abs(pitchMidi[f + 2]! - midiNow) < 1.2 &&
-      flux[1]![f]! > 0.015 && sc >= floor * 0.45;
+      flux[1]![f]! > 0.015 && sc >= floorEff(f) * 0.45;
     if (!isOnset && !isPitchChange) continue;
+    // Waktu onset sub-hop: puncak flux terkuantisasi hop 23 ms, padahal
+    // serangan aslinya bisa di antara dua frame. Interpolasi parabolik
+    // skor flux di sekitar puncak menggeser waktu kandidat maksimal
+    // setengah hop ke posisi serangan sebenarnya — note berjangkar ke
+    // onset ini, jadi ketepatannya menentukan ketepatan chart.
+    if (isOnset) {
+      const s0 = score[f - 1]!, s1 = score[f]!, s2 = score[f + 1]!;
+      const sDenom = s0 - 2 * s1 + s2;
+      if (sDenom !== 0) {
+        const shift = Math.max(-0.5, Math.min(0.5, 0.5 * (s0 - s2) / sDenom));
+        t += shift * hopSec;
+      }
+    }
     if (t - lastCandAt < cfg.globalGap) continue;
     const fb = flux[0]![f]! * weights[0]!;
     const fm = flux[1]![f]! * weights[1]!;
@@ -1355,7 +1458,7 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     // Posisi lane dari nada melodi: MIDI 45 (A2) → kiri, 76 (E5) →
     // kanan. Dicampur posisi spektral lama sebagai penyeimbang, bobot
     // pitch naik kalau deteksinya yakin dan band gitar yang dominan.
-    const midiMed = [pitchMidi[f]!, pitchMidi[f + 1]!, pitchMidi[f + 2]!]
+    const midiMed = [pitchMidi[f + 2]!, pitchMidi[f + 3]!, pitchMidi[f + 4]!]
       .filter((m) => m > 0).sort((a, b) => a - b)[1] ?? midiNow;
     const conf = Math.max(pitchConf[f]!, pitchConf[f + 1]!);
     const pitchPos = Math.max(0, Math.min(4, (midiMed - 47) / (73 - 47) * 4));
@@ -1381,6 +1484,7 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       const maxFrames = Math.min(frames - 1, f + Math.round(3.2 / hopSec));
       let lastGood = f;
       let dirtyPitch = 0;
+      let dirtyNoise = 0;
       let dirtyEnergy = 0;
       for (let g = f + 2; g <= maxFrames; g++) {
         const m = pitchMidi[g]!;
@@ -1390,20 +1494,28 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
           const dClass = Math.min(d, Math.abs(d - 12), Math.abs(d - 24));
           // Vibrato/slide vokal + arpeggio piano yang lewat bikin
           // tracker sesaat pindah nada: toleransi 1,35 semitone.
-          pitchGood = dClass < 1.35;
+          pitchGood = dClass < 1.15;
         }
         // Energi boleh meluruh jauh (piano: amplitudo tinggal ~19%
         // serangan awal masih bunyi jelas; log10 energi -1,45).
         // Batas lama -1,05 memotong ekor piano di ~30% amplitudo.
-        const energyGood = logE[1]![g]! > refE - 1.45 && logE[1]![g]! > maxLogE - 3.1;
-        if (pitchGood && energyGood) { lastGood = g; dirtyPitch = 0; dirtyEnergy = 0; }
+        const energyGood = logE[1]![g]! > refE - 1.25 && logE[1]![g]! > maxLogE - 3.1;
+        if (pitchGood && energyGood) { lastGood = g; dirtyPitch = 0; dirtyNoise = 0; dirtyEnergy = 0; }
         else if (!energyGood) { if (++dirtyEnergy > 3) break; }
-        // Pitch kotor tapi energi bertahan = instrumen lain lewat di
-        // atas nada panjang (arpeggio/drum): toleransi ~185 ms.
-        else if (++dirtyPitch > 8) break;
+        // Pitch kotor DENGAN keyakinan tinggi = nada lain beneran
+        // bunyi (riff pendek berikutnya): toleransi ~116 ms saja,
+        // hold tidak rakus menelan teng-tung. Pitch kotor keyakinan
+        // rendah = noise drum lewat di atas nada panjang: toleransi
+        // ~232 ms, snare tidak memutus hold.
+        else if (pitchConf[g]! > 0.25) { if (++dirtyPitch > 5) break; }
+        else if (++dirtyNoise > 10) break;
       }
       const dur = (lastGood - f) * hopSec;
-      if (dur >= 0.30) hold = Math.min(dur, 3.2);
+      // Ambang hold 0,45 dtk: petikan pendek beruntun energinya
+      // disambung petikan berikutnya sehingga sustain terbaca
+      // 0,3-0,44 dtk dan berubah jadi hold yang menelan teng-tung
+      // sesudahnya. Nada panjang beneran bertahan jauh di atas ini.
+      if (dur >= 0.45) hold = Math.min(dur, 3.2);
     } else if (domBand === 1 && fm > fb && fm > fh) {
       // Power chord tanpa pitch jelas: energi mid bertahan lama dan
       // tidak ada serangan mid baru yang keras = chord ditahan.
@@ -1420,7 +1532,7 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       if (dur >= 0.45) hold = Math.min(dur, 2.4);
     }
     const second = [fb, fm, fh].sort((a, b) => b - a)[1]!;
-    cands.push({ t, pos: riffPos, midi: midiMed, conf, hold, strong: sc > floor * 2.2, pitchChange: isPitchChange, dom, second, fb, fm, fh, sc });
+    cands.push({ t, pos: riffPos, midi: midiMed, conf, hold, strong: sc > floorEff(f) * 2.2, pitchChange: isPitchChange, dom, second, fb, fm, fh, sc, sr: sc / Math.max(floorEff(f), 1e-9) });
     lastCandAt = t;
     if (midiMed > 0) lastCandMidi = midiMed;
   }
@@ -1443,17 +1555,19 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
         const diff = prev.midi > 0 && c.midi > 0 ? Math.abs(c.midi - prev.midi) : -1;
         const diffClass = diff < 0 ? -1 : Math.min(diff, Math.abs(diff - 12), Math.abs(diff - 24));
         const nextMelody = c.pitchChange ||
-          (diffClass >= 1.8 && c.fm >= c.fb && c.conf > 0.18) ||
+          (diffClass >= 1.8 && c.fm >= c.fb && c.fm >= c.fh * 0.75 && c.conf > 0.30) ||
           // Serangan ulang nada sama / naik setengah nada: pitch-nya
           // yakin dan band gitar yang menghantam — bukan snare (pitch
           // snare acak, keyakinannya rendah).
           (diffClass >= 0 && diffClass < 1.8 && c.conf > 0.28 &&
-            c.fm > c.dom * 0.5 && c.sc > floor);
+            c.fm > Math.max(0.08, c.dom * 0.03) && c.sr > 1);
         // Hold panjang (>=0,6 dtk, nada vokal/piano beneran) tidak
-        // dipotong kandidat lemah di tengahnya — arpeggio piano pelan
-        // tiap 0,375 dtk dulu memotong semua hold jadi ~0,37 dtk.
-        // Frasa berikutnya yang keras tetap memotong.
-        if (prev.hold >= 0.6 && c.sc < floor * 1.7 && !c.strong) continue;
+        // dipotong kandidat JAUH lebih lemah di tengahnya — arpeggio
+        // piano pelan tiap 0,375 dtk dulu memotong semua hold jadi
+        // ~0,37 dtk. Tapi serangan teng-tung yang volumenya sebanding
+        // dengan serangan hold-nya sendiri adalah nada berikutnya
+        // beneran: itu memotong hold, bukan termakan hold.
+        if (prev.hold >= 0.6 && c.sc < prev.sc * 0.32 && !c.strong) continue;
         if (!nextMelody) continue; // drum lewat: hold lanjut terus
         prev.hold = c.t - prev.t;
         if (prev.hold < 0.30) prev.hold = 0; // ternyata pendek: bulet
@@ -1549,8 +1663,36 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     // Buang beat awal yang rantainya putus/terlalu rapat, rapikan.
     const beats: number[] = [];
     for (const bf of beatFrames) {
-      const bt = bf * hopSec;
+      // Interpolasi parabolik puncak envelope: waktu beat sub-hop,
+      // tidak terkuantisasi kasar ke kelipatan hop 23 ms.
+      const e0 = envS[Math.max(0, bf - 1)]!, e1 = envS[bf]!, e2 = envS[Math.min(frames - 1, bf + 1)]!;
+      const eDenom = e0 - 2 * e1 + e2;
+      const eShift = eDenom !== 0 ? Math.max(-1, Math.min(1, 0.5 * (e0 - e2) / eDenom)) : 0;
+      const bt = (bf + eShift) * hopSec + frameCenterSec;
       if (!beats.length || bt - beats[beats.length - 1]! > period * hopSec * 0.6) beats.push(bt);
+    }
+    // Haluskan jitter beat DP: langkah DP terkuantisasi hop 23 ms dan
+    // puncak envelope bergeser antar-beat, jadi jarak antar-beat hasil
+    // DP bergetar ±30 ms dari tempo sebenarnya. Snap ke grid bergetar
+    // itu menarik note maju-mundur dari bunyinya. Fit linear lokal
+    // (jendela 9 beat) membuang jitter sambil tetap mengikuti drift
+    // tempo lagu asli yang berubah pelan.
+    if (beats.length >= 5) {
+      const src = [...beats];
+      const halfWin = 4;
+      for (let i = 0; i < src.length; i++) {
+        const lo = Math.max(0, i - halfWin);
+        const hi = Math.min(src.length - 1, i + halfWin);
+        let sx = 0, sy = 0, sxx = 0, sxy = 0;
+        const cnt = hi - lo + 1;
+        for (let j = lo; j <= hi; j++) { sx += j; sy += src[j]!; sxx += j * j; sxy += j * src[j]!; }
+        const denom = cnt * sxx - sx * sx;
+        if (denom !== 0) {
+          const slope = (cnt * sxy - sx * sy) / denom;
+          const intercept = (sy - slope * sx) / cnt;
+          beats[i] = intercept + slope * i;
+        }
+      }
     }
     const bpm = bpmOf(period);
     // Subdivisi: Santai 8th, Normal/Brutal 16th — tapi kalau lagu triplet/
@@ -1571,10 +1713,50 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       };
       if (capture(3) > capture(4) * 1.18) subdiv = 3;
     }
+    const periodSec = period * hopSec;
+    // Penyelarasan fase grid ke onset asli: envelope drum (bass/high,
+    // serangan perkusif yang meluruh cepat) memuncak di frame yang
+    // lebih awal daripada onset melodi, jadi fase beat hasil DP bisa
+    // sistematis ~30 ms lebih awal dari bunyi yang didengar, dan snap
+    // menarik semua note ikut awal. Geser seluruh grid sebesar median
+    // selisih kandidat kuat ke titik subdivisi terdekatnya, dibatasi
+    // setengah subdivisi supaya grid tidak lompat ke ketukan sebelah.
+    if (beats.length > 4 && cands.length > 8) {
+      const subdivDur0 = periodSec / subdiv;
+      const offsetsAll: number[] = [];
+      const offsetsOnBeat: number[] = [];
+      for (const c of cands) {
+        // Hanya kandidat band mid (melodi/gitar): onset perkusif
+        // bass/high flux-nya memuncak lebih awal dari bunyinya dan
+        // justru merekalah yang menarik fase grid ke awal.
+        if (c.fm < c.fb || c.fm < c.fh) continue;
+        if (!c.strong && c.sr < 1.7) continue;
+        const ph = beatPhaseOf(beats, c.t, periodSec);
+        const snapT = timeOfPhase(beats, Math.round(ph * subdiv) / subdiv, periodSec);
+        const off = c.t - snapT;
+        if (Math.abs(off) > subdivDur0 * 0.5) continue;
+        offsetsAll.push(off);
+        // Fase grid hanya dari kandidat ON-BEAT: onset offbeat di lagu
+        // swing/shuffle memang sengaja terlambat dari slot lurusnya,
+        // median semua kandidat menarik fase grid ikut terlambat dan
+        // note on-beat jadi mendarat sesudah bunyinya.
+        const subIdx0 = ((Math.round(ph * subdiv) % subdiv) + subdiv) % subdiv;
+        if (subIdx0 === 0) offsetsOnBeat.push(off);
+      }
+      const offsets = offsetsOnBeat.length >= 8 ? offsetsOnBeat : offsetsAll;
+      if (offsets.length >= 8) {
+        offsets.sort((a, b) => a - b);
+        const med = offsets[Math.floor(offsets.length / 2)]!;
+        const shift = Math.max(-subdivDur0 / 2, Math.min(subdivDur0 / 2, med));
+        lastGridShiftMs = Math.round(shift * 1000);
+        if (Math.abs(shift) > 0.004) {
+          for (let i = 0; i < beats.length; i++) beats[i] = beats[i]! + shift;
+        }
+      }
+    }
     songBeat = { bpm, beats, subdiv };
     // Snap + saring off-grid + aksen: note di beat boleh lemah, note
     // 16th ganjil harus aksen beneran (drum/riff keras), sisanya buang.
-    const periodSec = period * hopSec;
     const snapped: Cand[] = [];
     for (const c of cands) {
       const ph = beatPhaseOf(beats, c.t, periodSec);
@@ -1590,18 +1772,49 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
       const onHalf = subdiv === 4 && subIdx === 2;
       // Aksen drum: bass menghantam di beat -> note wajib ada & boleh chord.
       const drumAccent = c.fb > c.dom * 0.55;
-      if (!onBeat && !onHalf && density === "normal" && c.sc < floor * 1.7 && !drumAccent) continue;
-      if (!onBeat && density === "santai" && c.sc < floor * 1.25 && !drumAccent) continue;
-      c.t = Math.max(0.05, snapT);
+      // Petikan melodi 16th (teng-tung offbeat) band gitarnya dominan
+      // dan pitch-nya jelas: itu ketukan lagu beneran, jangan dibuang
+      // ambang aksen floor*1.7 yang dibuat buat menolak noise drum.
+      const melodicCand = c.fm >= c.fb && c.fm >= c.fh * 0.75 && c.conf > 0.22;
+      // Kandidat drum murni (band gitar kalah, pitch tidak jelas) tanpa
+      // aksen bass di beat adalah note palsu: wajib sangat kuat.
+      if (!melodicCand && !drumAccent && c.sr < 1.5) continue;
+      // Kandidat hi-hat murni (flux cuma band high) bukan note gitar.
+      if (c.fm < c.dom * 0.05 && c.fb < c.dom * 0.2 && c.sr < 3.2) continue;
+      if (!onBeat && !onHalf && density === "normal" && !drumAccent &&
+          c.sr < (melodicCand ? 1.05 : 1.7)) continue;
+      if (!onBeat && density === "santai" && c.sr < 1.25 && !drumAccent) continue;
+      // Note BERJANGKAR ke onset aslinya, bukan dipaksa ke slot grid.
+      // Snap penuh lama (c.t = snapT) menarik serangan gitar yang
+      // menyimpang manusiawi ±20-40 ms dari grid kaku, swing, atau
+      // tempo drift ke posisi grid yang salah — chart terasa tidak
+      // pas walau deteksi onsetnya benar. Sekarang grid hanya menarik
+      // sebagian: bobot grid turun saat onsetnya yakin (flux kuat,
+      // pitch jelas, band gitar dominan) dan saat jarak ke slot besar
+      // (penyimpangan itu memang bunyi aslinya, bukan noise). Onset
+      // lemah yang dekat slot tetap dirapikan ke grid.
+      const onsetConf = Math.max(0.25, Math.min(0.95,
+        0.30 + 0.18 * Math.log2(Math.max(1, c.sc / Math.max(floor, 1e-9))) +
+        0.35 * c.conf + (c.fm >= c.fb && c.fm >= c.fh ? 0.12 : 0) -
+        (c.pitchChange ? 0.10 : 0)));
+      let gridWeight = (1 - onsetConf) * Math.exp(-dist / 0.04);
+      // Sangat dekat slot (<12 ms): rapikan hampir penuh, selisih yang
+      // ditimbulkan paling besar beberapa ms dan chart terbaca bersih.
+      if (dist <= 0.012) gridWeight = Math.max(gridWeight, 0.7 * (1 - dist / 0.012));
+      const origT = c.t;
+      const origHold = c.hold;
+      c.slot = gridPh;
+      c.t = Math.max(0.05, origT + (snapT - origT) * gridWeight);
       if (c.hold > 0) {
-        // Ekor hold di-snap ke grid beat juga: nada panjang berakhir
-        // tepat di ketukan, bukan di tengah-tengah subdivisi.
-        const endPh = beatPhaseOf(beats, c.t + c.hold, periodSec);
-        // Bulatkan KE ATAS: snap terdekat bisa memangkas ekor sampai
-        // setengah subdivisi (~90 ms di lagu lambat) dan hold 0,32
-        // jatuh di bawah ambang 0,26 jadi bulet.
+        // Ekor hold berjangkar ke akhir bunyi aslinya juga, ditarik
+        // ringan ke grid beat di atasnya: nada panjang berakhir
+        // dekat ketukan tanpa dipanjangkan sampai setengah subdivisi.
+        const origEnd = origT + origHold;
+        const endPh = beatPhaseOf(beats, origEnd, periodSec);
         const gridEnd = Math.ceil(endPh * subdiv - 0.001) / subdiv;
-        c.hold = timeOfPhase(beats, gridEnd, periodSec) - c.t;
+        const gridEndT = timeOfPhase(beats, gridEnd, periodSec);
+        const endT = origEnd + Math.max(0, gridEndT - origEnd) * 0.35;
+        c.hold = endT - c.t;
         if (c.hold < 0.26) c.hold = 0;
       }
       if (onBeat && drumAccent) c.strong = true;
@@ -1612,7 +1825,9 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     snapped.sort((a, b) => a.t - b.t || b.sc - a.sc);
     const dedup: Cand[] = [];
     for (const c of snapped) {
-      const same = dedup.filter((d) => Math.abs(d.t - c.t) < 0.01);
+      // Waktu note sekarang berjangkar onset (tidak identik per slot),
+      // jadi dedup chord memakai slot grid-nya, bukan waktu persis.
+      const same = dedup.filter((d) => d.slot === c.slot);
       if (same.length >= 2) continue;
       if (same.some((d) => Math.abs(d.pos - c.pos) < 0.8)) continue;
       dedup.push(c);
@@ -1670,7 +1885,8 @@ function analyzeBuffer(buf: AudioBuffer): RawNote[] {
     if (c.midi > 0) prevMidi = c.midi;
     // Chord dobel cuma buat power-chord beneran: bass + mid sama-sama
     // menghantam, bukan tiap snare/hi-hat keras.
-    if (cfg.chordProb > 0 && c.strong && c.fb > c.dom * 0.5 && c.fm > c.dom * 0.5) {
+    if (cfg.chordProb > 0 && c.strong && c.fb > c.dom * 0.62 && c.fm > c.dom * 0.62 &&
+        c.slot !== undefined && Math.abs(c.slot - Math.round(c.slot)) < 0.01) {
       const lane2 = c.dom === c.fb ? 3 : c.dom === c.fh ? 1 : (lane <= 2 ? 4 : 0);
       if (lane2 !== lane && c.t - lastLaneAt[lane2]! >= cfg.laneGap) {
         raw.push({ time: c.t, lane: lane2, hold: c.hold });
@@ -1755,10 +1971,21 @@ function setSongLabel(text: string): void {
   songEl.textContent = text;
   songEl.title = text; // strip vertikal kiri bisa kepotong, hover = teks penuh
 }
+// Label varian chart yang BENAR-BENAR dimainkan. Brutal memakai
+// varian Expert (chart Enchor maksimal Expert) dengan scroll/window
+// Brutal. Varian pilihan tidak ada: sebut penggantinya terus terang.
+function variantLabel(chart: ImportedChart): string {
+  const { key, raw } = pickVariant(chart);
+  const wanted = difficulty === "brutal" ? "expert" : difficulty;
+  let label = `chart ${key} · ${raw.length} note`;
+  if (difficulty === "brutal" && key === "expert") label += " (Brutal)";
+  else if (key !== wanted) label += ` (pengganti, varian ${wanted} tidak ada)`;
+  return label;
+}
 function refreshSongLabel(): void {
   const src = importedChart
-    ? `chart ${pickVariant(importedChart).key}`
-    : `${songBeat ? Math.round(songBeat.bpm) + " BPM · " : ""}${DENSITY[density].label}`;
+    ? variantLabel(importedChart)
+    : `${songBeat ? Math.round(songBeat.bpm) + " BPM · " : ""}auto-chart ${DIFF[difficulty].label}`;
   setSongLabel(`${songTitle} · ${src} · offset ${syncOffsetMs}ms`);
 }
 
@@ -1789,11 +2016,11 @@ function resetState(): void {
   updateHud();
 }
 
-function startGame(source: "demo" | "file" | "youtube", fromOffset = 0): void {
+function startGame(source: "demo" | "file" | "youtube" | "enchor", fromOffset = 0): void {
   ensureAudio();
   stopAudio();
   lastSource = source;
-  difficulty = ($("difficulty") as HTMLSelectElement).value as Difficulty;
+  syncDensityFromDifficulty();
   if (source === "demo") {
     if (fromOffset === 0) {
       const built = buildDemo();
@@ -1811,7 +2038,7 @@ function startGame(source: "demo" | "file" | "youtube", fromOffset = 0): void {
       resetState();
     }
     songDuration = fileBuffer.duration;
-    songTitle = source === "youtube" ? `▶ ${fileName}` : `🎵 ${fileName}`;
+    songTitle = source === "youtube" ? `▶ ${fileName}` : source === "enchor" ? `🎼 ${fileName}` : `🎵 ${fileName}`;
     phase = "playing";
     const ac = ensureAudio();
     bufferSource = ac.createBufferSource();
@@ -1893,6 +2120,24 @@ function restartFromPause(): void {
   startGame(lastSource);
 }
 
+// Satu layar satu keputusan, ala Guitar Hero II:
+// lobi -> pilih lagu -> pilih kesulitan -> PLAY -> hasil -> lobi.
+type MenuScreen = "lobby" | "songs" | "playlist" | "diff" | "more" | "load";
+let menuScreen: MenuScreen = "lobby";
+let diffReturn: "songs" | "playlist" | "more" = "songs";
+let loadReturn: MenuScreen = "diff";
+function showScreen(name: MenuScreen): void {
+  menuScreen = name;
+  const ids: Record<MenuScreen, string> = {
+    lobby: "screenLobby", songs: "screenSongs", playlist: "screenPlaylist",
+    diff: "screenDiff", more: "screenMore", load: "loadPanel",
+  };
+  for (const [k, id] of Object.entries(ids)) {
+    document.getElementById(id)?.classList.toggle("hidden", k !== name);
+  }
+  enterScreen(menuEl);
+}
+
 function quitToMenu(): void {
   if (countdownTimer !== null) { window.clearInterval(countdownTimer); countdownTimer = null; }
   $("countdown").classList.add("hidden");
@@ -1903,7 +2148,7 @@ function quitToMenu(): void {
   $("ytControls").classList.add("hidden");
   overEl.classList.add("hidden");
   menuEl.classList.remove("hidden");
-  enterScreen(menuEl);
+  showScreen("lobby");
 }
 
 function endGame(failed: boolean): void {
@@ -1926,12 +2171,17 @@ function endGame(failed: boolean): void {
   const best = Math.max(score, Number(localStorage.getItem(bestKey) ?? 0));
   localStorage.setItem(bestKey, String(best));
   $("overTitle").textContent = failed ? "PENONTON BUBAR!" : `SELESAI! Nilai ${grade}`;
+  const statRow = (k: string, v: string) =>
+    `<div class="statRow"><span>${k}</span><b>${v}</b></div>`;
   $("overStats").innerHTML =
-    `Skor <b>${score.toLocaleString("id-ID")}</b> (terbaik ${best.toLocaleString("id-ID")})<br>` +
-    `Kombo maks <b>${maxCombo}x</b> · Akurasi <b>${acc.toFixed(1)}%</b><br>` +
-    `Perfect ${counts.perfect} · Great ${counts.great} · Good ${counts.good} · Miss ${counts.miss}` +
-    (soloPct >= 0 ? `<br>🎸 Solo <b>${soloPct}%</b>${soloBonus ? ` · bonus <b>+${soloBonus.toLocaleString("id-ID")}</b>` : ""}` : "") +
-    (starActivations ? `<br>⭐ Star Power dipakai <b>${starActivations}x</b>` : "");
+    `<div class="statScore">${score.toLocaleString("id-ID")}</div>` +
+    statRow("Skor terbaik", best.toLocaleString("id-ID")) +
+    statRow("Kombo maks", `${maxCombo}x`) +
+    statRow("Akurasi", `${acc.toFixed(1)}%`) +
+    statRow("Perfect / Great / Good / Miss",
+      `${counts.perfect} / ${counts.great} / ${counts.good} / ${counts.miss}`) +
+    (soloPct >= 0 ? statRow("🎸 Solo", `${soloPct}%${soloBonus ? ` · bonus +${soloBonus.toLocaleString("id-ID")}` : ""}`) : "") +
+    (starActivations ? statRow("⭐ Star Power dipakai", `${starActivations}x`) : "");
   overEl.classList.toggle("fireworks", !failed);
   overEl.classList.remove("hidden");
   enterScreen(overEl);
@@ -1952,8 +2202,23 @@ interface ImportedChart {
   bpm: number | null;
   fileOffset: number;
   variants: Record<string, RawNote[]>;
+  beatGrid: { bpm: number; beats: number[]; subdiv: number } | null;
 }
 let importedChart: ImportedChart | null = null;
+// Penanda muatan lagu: klik lagu baru membatalkan muatan lagu lama
+// yang masih jalan, supaya chart/audio lama tidak menimpa lagu baru.
+let songLoadSeq = 0;
+function beginSongLoad(clearChart = true): number {
+  songLoadSeq++;
+  if (clearChart) {
+    setImportedChart(null);
+    $("chartStatus").textContent = "";
+    $("clearChart").classList.add("hidden");
+    $("enchorStatus").textContent = "";
+  }
+  return songLoadSeq;
+}
+function isCurrentLoad(seq: number): boolean { return seq === songLoadSeq; }
 
 function parseYouTubeUrl(raw: string): { videoId: string } | null {
   const text = raw.trim();
@@ -2000,8 +2265,10 @@ async function decodeAndAnalyze(data: ArrayBuffer, title: string): Promise<void>
   statusEl.textContent = `Decode audio ${title}…`;
   fileBuffer = await ac.decodeAudioData(data);
   fileName = title;
-  if (!importedChart) {
-    statusEl.textContent = `Analisis onset bass/mid/high (${DENSITY[density].label})…`;
+  if (importedChart) {
+    songBeat = importedChart.beatGrid;
+  } else {
+    statusEl.textContent = `Analisis onset bass/mid/high (auto-chart ${DIFF[difficulty].label})…`;
     // Beri kesempatan UI menggambar status sebelum analisis berat.
     await new Promise((r) => setTimeout(r, 30));
     analyzedRaw = analyzeBuffer(fileBuffer);
@@ -2011,6 +2278,31 @@ async function decodeAndAnalyze(data: ArrayBuffer, title: string): Promise<void>
   }
 }
 
+async function startYouTubeAutoChart(url: string): Promise<void> {
+  // Fallback lama: audio YouTube -> auto-chart analisis onset.
+  const seq = beginSongLoad();
+  statusEl.textContent = "Mode auto-chart: backend lokal mengambil audio YouTube pakai yt-dlp + ffmpeg…";
+  const res = await fetch("/api/youtube", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  const data = await res.json().catch(() => null) as
+    { ok: boolean; title?: string; audioUrl?: string; cached?: boolean; error?: string } | null;
+  if (!res.ok || !data?.ok || !data.audioUrl) {
+    throw new Error(data?.error || `Backend error (${res.status}). Jalanin pakai npm run dev.`);
+  }
+  if (!isCurrentLoad(seq)) return;
+  const audioRes = await fetch(data.audioUrl);
+  if (!audioRes.ok) throw new Error("Gagal mengambil audio dari cache backend.");
+  const buf = await audioRes.arrayBuffer();
+  if (!isCurrentLoad(seq)) return;
+  await decodeAndAnalyze(buf, data.title || "YouTube");
+  if (!isCurrentLoad(seq)) return;
+  statusEl.textContent = `Mode auto-chart YouTube: ${data.title}`;
+  startGame("youtube");
+}
+
 async function startYouTubeAudio(): Promise<void> {
   const input = $("ytUrl") as HTMLInputElement;
   if (!parseYouTubeUrl(input.value)) {
@@ -2018,53 +2310,149 @@ async function startYouTubeAudio(): Promise<void> {
     input.focus();
     return;
   }
+  const url = input.value.trim();
+  const seq = beginSongLoad();
   const btn = $("ytPlay") as HTMLButtonElement;
   btn.disabled = true;
+  $("ytChoices").innerHTML = "";
   try {
-    statusEl.textContent = "Backend lokal mengambil audio pakai yt-dlp + ffmpeg… (pertama kali bisa agak lama)";
-    const res = await fetch("/api/youtube", {
+    statusEl.textContent = "Membaca judul video, mencari chart Enchor yang cocok persis…";
+    const res = await fetch("/api/youtube/auto", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: input.value.trim() }),
+      body: JSON.stringify({ url }),
     });
-    const data = await res.json().catch(() => null) as
-      { ok: boolean; title?: string; audioUrl?: string; cached?: boolean; error?: string } | null;
-    if (!res.ok || !data?.ok || !data.audioUrl) {
+    const data = await res.json().catch(() => null) as {
+      ok: boolean; mode?: "enchor" | "ambiguous" | "autochart";
+      videoTitle?: string; title?: string; audioUrl?: string; cached?: boolean;
+      reason?: string; entry?: EnchorResult; candidates?: EnchorResult[];
+      error?: string;
+    } | null;
+    if (!isCurrentLoad(seq)) return;
+    if (!res.ok || !data?.ok || !data.mode) {
       throw new Error(data?.error || `Backend error (${res.status}). Jalanin pakai npm run dev.`);
     }
-    statusEl.textContent = data.cached
-      ? `Audio dari cache lokal: ${data.title}`
-      : `Audio beres: ${data.title}`;
-    const audioRes = await fetch(data.audioUrl);
-    if (!audioRes.ok) throw new Error("Gagal mengambil audio dari cache backend.");
-    await decodeAndAnalyze(await audioRes.arrayBuffer(), data.title || "YouTube");
-    startGame("youtube");
+    if (data.mode === "enchor" && data.entry) {
+      statusEl.textContent = `Chart Enchor ketemu: "${data.videoTitle}" cocok persis. Pilih kesulitan dulu.`;
+      selectSong(data.entry, "more");
+      return;
+    }
+    if (data.mode === "ambiguous" && data.candidates?.length) {
+      statusEl.textContent = `${data.reason} Pilih chart-nya, atau pakai auto-chart YouTube:`;
+      const box = $("ytChoices");
+      for (const c of data.candidates) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "songPick";
+        b.appendChild(songRowContent(c));
+        b.addEventListener("click", () => { box.innerHTML = ""; selectSong(c, "more"); });
+        box.appendChild(b);
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "songPick autoPick";
+      b.textContent = "▶ Auto-chart dari audio YouTube saja";
+      b.addEventListener("click", () => {
+        box.innerHTML = "";
+        showDifficultySelection(data.videoTitle || data.title || "Auto-chart YouTube",
+          ["easy", "medium", "hard", "expert"], async () => {
+            try { await startYouTubeAutoChart(url); }
+            catch (err) {
+              showScreen("more");
+              statusEl.textContent = err instanceof Error ? err.message : "Gagal mengambil lagu YouTube.";
+            }
+          }, "more", "Memakai auto-chart dari audio YouTube.");
+      });
+      box.appendChild(b);
+      return;
+    }
+    // autochart: audio sudah diambil backend, tapi kesulitan dipilih
+    // dulu di layar kesulitan; analisis jalan sesudah PLAY diklik.
+    // Chart lama sudah dibersihkan beginSongLoad() di awal klik.
+    statusEl.textContent = `Chart Enchor tidak ada (${data.reason || "tidak ada chart Enchor yang cocok"}), memakai auto-chart dari audio YouTube: ${data.title}. Pilih kesulitan dulu.`;
+    const audioUrl = data.audioUrl!;
+    const title = data.title || "YouTube";
+    showDifficultySelection(title, ["easy", "medium", "hard", "expert"], async () => {
+      try {
+        const audioRes = await fetch(audioUrl);
+        if (!audioRes.ok) throw new Error("Gagal mengambil audio dari cache backend.");
+        const buf = await audioRes.arrayBuffer();
+        await decodeAndAnalyze(buf, title);
+        statusEl.textContent = `Mode auto-chart YouTube: ${title}`;
+        startGame("youtube");
+      } catch (err) {
+        showScreen("more");
+        statusEl.textContent = err instanceof Error ? err.message : "Gagal mengambil lagu YouTube.";
+      }
+    }, "more", "Chart Enchor tidak ada, memakai auto-chart dari audio YouTube.");
   } catch (err) {
-    statusEl.textContent = err instanceof Error ? err.message : "Gagal mengambil lagu YouTube.";
-    void checkBackendHealth();
+    // Endpoint otomatis gagal (Enchor/backend): jangan buang pengguna,
+    // coba langsung auto-chart audio YouTube lalu layar kesulitan.
+    try {
+      statusEl.textContent = "Pencarian chart otomatis gagal, memakai auto-chart dari audio YouTube…";
+      const res2 = await fetch("/api/youtube", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data2 = await res2.json().catch(() => null) as
+        { ok: boolean; title?: string; audioUrl?: string; error?: string } | null;
+      if (!res2.ok || !data2?.ok || !data2.audioUrl) {
+        throw new Error(data2?.error || (err instanceof Error ? err.message : "Gagal mengambil lagu YouTube."));
+      }
+      const audioUrl = data2.audioUrl;
+      const title = data2.title || "YouTube";
+      showDifficultySelection(title, ["easy", "medium", "hard", "expert"], async () => {
+        try {
+          const audioRes = await fetch(audioUrl);
+          if (!audioRes.ok) throw new Error("Gagal mengambil audio dari cache backend.");
+          const buf = await audioRes.arrayBuffer();
+          await decodeAndAnalyze(buf, title);
+          statusEl.textContent = `Mode auto-chart YouTube: ${title}`;
+          startGame("youtube");
+        } catch (err2) {
+          showScreen("more");
+          statusEl.textContent = err2 instanceof Error ? err2.message : "Gagal mengambil lagu YouTube.";
+        }
+      }, "more", "Chart Enchor tidak ada, memakai auto-chart dari audio YouTube.");
+    } catch (err2) {
+      statusEl.textContent = err2 instanceof Error ? err2.message : "Gagal mengambil lagu YouTube.";
+      void checkBackendHealth();
+    }
   } finally {
     btn.disabled = false;
   }
 }
 
+let importedAudioPickPending = false;
 async function playLocalFile(file: File): Promise<void> {
   const lower = file.name.toLowerCase();
   if (/\.(json|chart|mid|midi)$/.test(lower)) {
     await handleChartFile(file);
     return;
   }
-  statusEl.textContent = `Membaca ${file.name}…`;
-  try {
-    await decodeAndAnalyze(
-      await file.arrayBuffer(),
-      file.name.replace(/\.[^.]+$/, ""),
-    );
-    startGame("file");
-  } catch (err) {
-    statusEl.textContent = err instanceof Error
-      ? err.message
-      : "File itu tidak bisa dibaca sebagai audio. Coba MP3/WAV/OGG/M4A/FLAC.";
+  const title = file.name.replace(/\.[^.]+$/, "");
+  const start = async (): Promise<void> => {
+    statusEl.textContent = `Membaca ${file.name}…`;
+    try {
+      await decodeAndAnalyze(await file.arrayBuffer(), title);
+      startGame("file");
+    } catch (err) {
+      showScreen("more");
+      statusEl.textContent = err instanceof Error
+        ? err.message
+        : "File itu tidak bisa dibaca sebagai audio. Coba MP3/WAV/OGG/M4A/FLAC.";
+    }
+  };
+  if (importedAudioPickPending) {
+    // Kesulitan sudah dipilih di layar import chart sebelum PLAY.
+    importedAudioPickPending = false;
+    await start();
+    return;
   }
+  showDifficultySelection(title,
+    importedChart ? Object.keys(importedChart.variants) : ["easy", "medium", "hard", "expert"],
+    start, "more");
 }
 
 function pickVariant(chart: ImportedChart): { key: string; raw: RawNote[] } {
@@ -2135,6 +2523,7 @@ function parseChartJson(text: string, name: string): ImportedChart {
     fileOffset: typeof obj.offset === "number" ? obj.offset
       : typeof obj.offsetSeconds === "number" ? obj.offsetSeconds : 0,
     variants: { default: cleaned },
+    beatGrid: bpm ? beatGridFromTempo([{ tick: 0, bpm }], 192, Math.ceil((cleaned[cleaned.length-1]?.time ?? 0) * bpm / 60) * 192, 0) : null,
   };
 }
 
@@ -2152,6 +2541,27 @@ function tickConverter(tempoMap: Array<{ tick: number; bpm: number }>, ppq: numb
     }
     return sec;
   };
+}
+
+// Grid beat dari SyncTrack/tempo map chart: satu beat tiap ppq tick,
+// waktunya dikonversi lewat tempo map yang sama dengan note, jadi
+// garis fret mengikuti tempo lagu chart ini, bukan sisa lagu lama.
+function beatGridFromTempo(
+  tempoMap: Array<{ tick: number; bpm: number }>,
+  ppq: number,
+  maxTick: number,
+  fileOffset: number,
+): { bpm: number; beats: number[]; subdiv: number } | null {
+  if (!tempoMap.length || ppq <= 0) return null;
+  const toSec = tickConverter(tempoMap, ppq);
+  const beats: number[] = [];
+  const lastTick = Math.max(maxTick, ppq * 4);
+  for (let tick = 0; tick <= lastTick + ppq * 4; tick += ppq) {
+    beats.push(toSec(tick) + fileOffset);
+  }
+  const bpms = tempoMap.map((t) => t.bpm).sort((a, b) => a - b);
+  const bpm = bpms[Math.floor(bpms.length / 2)] ?? tempoMap[0]!.bpm;
+  return { bpm, beats, subdiv: 4 };
 }
 
 function parseDotChart(text: string, name: string): ImportedChart {
@@ -2201,10 +2611,12 @@ function parseDotChart(text: string, name: string): ImportedChart {
   if (!Object.values(variants).some((v) => v.length)) {
     throw new Error("Tidak ada section note (Easy/Medium/Hard/ExpertSingle) di file .chart itu.");
   }
+  const maxTick = Math.max(0, ...Object.values(sectionNotes).flat().map((n) => n.tick + n.dur));
   return {
     name, title,
     bpm: tempoMap.length ? tempoMap[0]!.bpm : null,
     fileOffset, variants,
+    beatGrid: beatGridFromTempo(tempoMap, resolution, maxTick, fileOffset),
   };
 }
 
@@ -2217,7 +2629,12 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
   if (division & 0x8000) throw new Error("MIDI SMPTE tidak didukung, pakai PPQ.");
   const ppq = division || 480;
   const tempoMap: Array<{ tick: number; bpm: number }> = [];
-  const finished: Array<{ pitch: number; start: number; end: number }> = [];
+  // MIDI Harmonix/Enchor multitrack: PART DRUMS/BASS/VOCALS memakai
+  // rentang pitch yang sama dengan gitar. Membaca semua track membuat
+  // varian Medium termuat note drum+bass+vokal (21 Guns: 1.939 note,
+  // padahal PART GUITAR medium hanya 650). Kumpulkan per track, lalu
+  // pilih track gitar saja.
+  const tracks: Array<{ name: string; finished: Array<{ pitch: number; start: number; end: number }> }> = [];
   let off = 8 + view.getUint32(4);
   while (off + 8 <= bytes.length) {
     const isTrack = tag(off) === "MTrk";
@@ -2227,6 +2644,8 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
       let p = off + 8;
       let tick = 0;
       let running = 0;
+      let trackName = "";
+      const finished: Array<{ pitch: number; start: number; end: number }> = [];
       const active = new Map<number, number[]>();
       const readVlq = (): number => {
         let v = 0;
@@ -2245,6 +2664,9 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
         if (status === 0xff) {
           const type = bytes[p++]!;
           const mlen = readVlq();
+          if (type === 0x03) {
+            trackName = new TextDecoder().decode(bytes.slice(p, p + mlen));
+          }
           if (type === 0x51 && mlen === 3) {
             const usec = (bytes[p]! << 16) | (bytes[p + 1]! << 8) | bytes[p + 2]!;
             if (usec > 0) tempoMap.push({ tick, bpm: 60000000 / usec });
@@ -2266,9 +2688,18 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
           }
         }
       }
+      tracks.push({ name: trackName, finished });
     }
     off = end;
   }
+  const guitarTrack =
+    tracks.find((t) => t.name.trim().toUpperCase() === "PART GUITAR") ||
+    tracks.find((t) => /GUITAR/i.test(t.name) && !/COOP/i.test(t.name)) ||
+    tracks.find((t) => /T1 GEMS/i.test(t.name)) ||
+    null;
+  const finished = guitarTrack
+    ? guitarTrack.finished
+    : tracks.flatMap((t) => t.finished);
   const toSec = tickConverter(tempoMap, ppq);
   const bases: Record<string, number> = { easy: 60, medium: 72, hard: 84, expert: 96 };
   const variants: Record<string, RawNote[]> = {};
@@ -2286,10 +2717,12 @@ function parseMidi(buf: ArrayBuffer, name: string): ImportedChart {
   if (!Object.keys(variants).length) {
     throw new Error("Tidak ada note gitar (pitch 60–64/72–76/84–88/96–100) di MIDI itu.");
   }
+  const maxTick = Math.max(0, ...finished.map((n) => n.end));
   return {
     name, title: name,
     bpm: tempoMap.length ? tempoMap[0]!.bpm : null,
     fileOffset: 0, variants,
+    beatGrid: beatGridFromTempo(tempoMap, ppq, maxTick, 0),
   };
 }
 
@@ -2301,24 +2734,626 @@ async function handleChartFile(file: File): Promise<void> {
     else if (lower.endsWith(".chart")) chart = parseDotChart(await file.text(), file.name);
     else if (lower.endsWith(".mid") || lower.endsWith(".midi")) chart = parseMidi(await file.arrayBuffer(), file.name);
     else throw new Error("Format chart harus .json, .chart, atau .mid/.midi.");
-    importedChart = chart;
-    const { key, raw } = pickVariant(chart);
-    const sections = Object.keys(chart.variants).join("/");
+    setImportedChart(chart);
+    const sections = Object.keys(chart.variants);
     $("chartStatus").textContent =
-      `Chart: ${chart.title} · ${raw.length} note (${key}; tersedia ${sections})` +
+      `Chart: ${chart.title} · varian tersedia ${sections.join("/")}` +
       `${chart.bpm ? ` · ${Math.round(chart.bpm)} BPM` : ""}` +
       `${chart.fileOffset ? ` · offset file ${chart.fileOffset.toFixed(2)} dtk` : ""}. ` +
-      `Atur slider Offset kalau note meleset dari lagu.`;
+      `Pilih kesulitan dulu.`;
     $("clearChart").classList.remove("hidden");
+    showDifficultySelection(chart.title, sections, () => {
+      if (fileBuffer) {
+        startGame(lastSource === "demo" ? "file" : lastSource);
+      } else {
+        // Chart impor tidak membawa audio: PLAY meminta file audionya,
+        // lalu playLocalFile memakai chart + kesulitan yang dipilih.
+        statusEl.textContent = `Chart ${chart.title} mode ${DIFF[difficulty].label} dipilih. Pilih file audio lagunya.`;
+        importedAudioPickPending = true;
+        ($("fileInput") as HTMLInputElement).click();
+      }
+    }, "more");
   } catch (err) {
     $("chartStatus").textContent = err instanceof Error ? err.message : "File chart tidak bisa dibaca.";
   }
 }
 
+// Pasang chart impor/Enchor: songBeat SELALU direset ke tempo
+// SyncTrack chart ini (atau null), tidak pernah sisa lagu sebelumnya.
+function setImportedChart(chart: ImportedChart | null): void {
+  importedChart = chart;
+  songBeat = chart?.beatGrid ?? null;
+}
+
 function clearImportedChart(): void {
-  importedChart = null;
-  $("chartStatus").textContent = "Chart: analisis onset bass/mid/high dari audio aslinya. Import file chart kalau punya pola note sendiri.";
+  setImportedChart(null);
+  $("chartStatus").textContent = "";
   $("clearChart").classList.add("hidden");
+}
+
+
+// ---------- Chart Enchor (enchor.us) lewat backend lokal ----------
+// Cari di menu, klik satu chart: backend mengunduh paket .sng chart
+// itu saja, membongkar .chart/.mid + audio pasangannya ke cache
+// lokal (.cache/enchor, .gitignore), lalu langsung main. Chart yang
+// sudah di cache tampil di daftar cache dan bisa dimainkan offline.
+interface EnchorResult {
+  md5: string;
+  name: string;
+  artist: string;
+  charter: string;
+  year?: string;
+  difficulties?: string[];
+  hasVideoBackground?: boolean;
+  cached?: boolean;
+  chartName?: string;
+  chartUrl?: string;
+  audioUrl?: string;
+  songLengthMs?: number | null;
+  audioBytes?: number | null;
+  packageBytes?: number | null;
+  packName?: string | null;
+}
+
+// Paket album/setlist multi-lagu tidak ditampilkan sebagai lagu satuan.
+const ALBUM_PACK_RE = /\b(full album|album pack|song pack|mega ?pack|setlist|discography|recharted|rock band|guitar hero)\b/i;
+function isAlbumPack(r: EnchorResult): boolean {
+  if (r.songLengthMs && r.songLengthMs > 20 * 60 * 1000) return true;
+  if (r.packName) return true;
+  return ALBUM_PACK_RE.test(r.name || "") || /\(album\)/i.test(r.name || "");
+}
+
+// Nama dari Enchor bisa membawa markup mentah seperti
+// <color=#FD8E00>OrangeHat</color>; jangan pernah tampil apa adanya.
+function cleanDisplay(s: string | undefined | null): string {
+  return (s || "").replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/\s+/g, " ").trim();
+}
+function enchorLabel(r: EnchorResult): string {
+  const diffs = r.difficulties?.length ? ` · ${r.difficulties.join("/")}` : "";
+  const cache = r.cached ? " · 💾 cache" : "";
+  const artist = cleanDisplay(r.artist);
+  const charter = cleanDisplay(r.charter);
+  return `${artist ? `${artist} — ` : ""}${cleanDisplay(r.name)}${charter ? ` [${charter}]` : ""}${diffs}${cache}`;
+}
+
+
+// ---------- Panel memuat: progres bergerak, timeout, batal ----------
+let loadAbort: AbortController | null = null;
+let loadTimer: number | null = null;
+let loadStartedAt = 0;
+let loadContinueResolve: ((ok: boolean) => void) | null = null;
+
+function fmtMB(n?: number | null): string {
+  return n ? `${(n / 1048576).toFixed(1)} MB` : "? MB";
+}
+function fmtDur(ms?: number | null): string {
+  if (!ms) return "";
+  const m = Math.round(ms / 60000);
+  return m >= 60 ? `${(m / 60).toFixed(1)} jam` : `${m} menit`;
+}
+function showLoad(title: string): void {
+  loadStartedAt = Date.now();
+  if (menuScreen !== "load") loadReturn = menuScreen;
+  showScreen("load");
+  $("loadTitle").textContent = title;
+  $("loadContinue").classList.add("hidden");
+  setLoadStage("Menyiapkan…", 0);
+  if (loadTimer !== null) window.clearInterval(loadTimer);
+  loadTimer = window.setInterval(() => {
+    const el = $("loadStage");
+    const base = el.dataset.base || "";
+    const sec = Math.round((Date.now() - loadStartedAt) / 1000);
+    el.textContent = `${base} (${sec} dtk)`;
+  }, 500);
+}
+function setLoadStage(message: string, percent: number | null): void {
+  const el = $("loadStage");
+  el.dataset.base = message;
+  const sec = Math.round((Date.now() - loadStartedAt) / 1000);
+  el.textContent = `${message} (${sec} dtk)`;
+  const bar = $("loadBar");
+  if (percent === null) {
+    bar.classList.add("indeterminate");
+    bar.style.width = "40%";
+  } else {
+    bar.classList.remove("indeterminate");
+    bar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  }
+}
+function hideLoad(): void {
+  if (!menuEl.classList.contains("hidden") && menuScreen === "load") showScreen(loadReturn);
+  if (loadTimer !== null) { window.clearInterval(loadTimer); loadTimer = null; }
+  loadAbort = null;
+  loadContinueResolve = null;
+}
+function cancelLoad(): void {
+  songLoadSeq++; // hasil muatan yang masih jalan diabaikan
+  loadAbort?.abort();
+  if (loadContinueResolve) { loadContinueResolve(false); loadContinueResolve = null; }
+  hideLoad();
+  $("enchorStatus").textContent = "Memuat lagu dibatalkan.";
+  const play = $("selectedPlay") as HTMLButtonElement;
+  play.disabled = false;
+  play.textContent = "▶ PLAY";
+}
+// Peringatan paket besar: berhenti dan minta keputusan, jangan diam.
+function confirmBigPackage(message: string): Promise<boolean> {
+  setLoadStage(message, null);
+  $("loadContinue").classList.remove("hidden");
+  return new Promise((resolve) => { loadContinueResolve = resolve; });
+}
+
+async function fetchWithProgress(
+  url: string, signal: AbortSignal, label: string,
+  onPct: (pct: number | null, received: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  let res: Response;
+  try { res = await fetch(url, { signal }); }
+  catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new Error(`Gagal mengambil ${label} dari backend lokal. Pastikan game jalan pakai npm run dev, lalu coba lagi.`);
+  }
+  if (!res.ok) throw new Error(`Gagal mengambil ${label} dari cache backend (HTTP ${res.status}).`);
+  const total = Number(res.headers.get("content-length") || 0);
+  if (!res.body) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); received += value.length;
+    onPct(total ? Math.round(received / total * 100) : null, received, total);
+  }
+  const out = new Uint8Array(received);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out.buffer;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => window.setTimeout(() => reject(new Error(message)), ms)),
+  ]);
+}
+
+async function playEnchorChart(r: EnchorResult, statusEl2?: HTMLElement): Promise<boolean> {
+  const seq = beginSongLoad();
+  const status = statusEl2 ?? $("enchorStatus");
+  const playBtn = $("selectedPlay") as HTMLButtonElement;
+  playBtn.disabled = true;
+  playBtn.textContent = "⏳ MEMUAT…";
+  loadAbort = new AbortController();
+  const signal = loadAbort.signal;
+  showLoad(`Memuat: ${enchorLabel(r)}`);
+  try {
+    if (isAlbumPack(r)) {
+      throw new Error(`"${r.name}" itu paket album/setlist multi-lagu${r.songLengthMs ? ` (${fmtDur(r.songLengthMs)})` : ""}, bukan lagu satuan. Pilih lagu satuannya dari kategori artis.`);
+    }
+    // Kunci cache md5 sama dari jalur mana pun: lagu yang sudah di
+    // cache langsung memakai file cache, tanpa POST unduhan lagi.
+    const cachedEntry = cachedSongs.find((c) => c.md5 === r.md5);
+    let entry: EnchorResult = cachedEntry
+      ? { ...r, ...cachedEntry, cached: true }
+      : r.cached
+        ? { ...r, chartUrl: r.chartUrl || `/api/enchor/cache/${r.md5}/chart`,
+            audioUrl: r.audioUrl || `/api/enchor/cache/${r.md5}/audio` }
+        : r;
+    if (!entry.cached || !entry.chartUrl || !entry.audioUrl) {
+      setLoadStage("Menghubungi backend lokal untuk unduhan Enchor…", 0);
+      const res = await withTimeout(fetch("/api/enchor/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          md5: r.md5,
+          hasVideoBackground: !!r.hasVideoBackground,
+          name: cleanDisplay(r.name), artist: cleanDisplay(r.artist), charter: cleanDisplay(r.charter),
+          songLengthMs: r.songLengthMs || null,
+          difficulties: r.difficulties || [],
+        }),
+        signal,
+      }), 30000, "Backend lokal tidak menjawab dalam 30 detik. Pastikan game jalan pakai npm run dev, lalu coba lagi.");
+      const data = await res.json().catch(() => null) as
+        (EnchorResult & { ok: boolean; error?: string; job?: boolean; done?: boolean }) | null;
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `Backend Enchor error (${res.status}). Jalanin pakai npm run dev.`);
+      }
+      if (data.done && data.chartUrl && data.audioUrl) {
+        entry = { ...r, ...data, cached: true };
+      } else {
+        // Poll progres unduh/bongkar/gabung dari backend, maks 10 menit.
+        const deadline = Date.now() + 10 * 60 * 1000;
+        for (;;) {
+          if (!isCurrentLoad(seq)) return false;
+          if (Date.now() > deadline) {
+            throw new Error("Unduhan chart melewati 10 menit dan dihentikan. Cek koneksi internet, atau pilih chart lain yang lebih kecil.");
+          }
+          await new Promise((res2) => setTimeout(res2, 500));
+          const pr = await fetch(`/api/enchor/progress?md5=${r.md5}`, { signal });
+          const job = await pr.json().catch(() => null) as {
+            ok: boolean; done?: boolean; error?: string; stage?: string;
+            percent?: number | null; message?: string; entry?: EnchorResult;
+          } | null;
+          if (!pr.ok || !job?.ok) throw new Error(job?.error || "Progres unduhan tidak terbaca dari backend.");
+          setLoadStage(job.message || "Mengunduh chart…", job.percent ?? null);
+          status.textContent = job.message || "";
+          if (job.done) {
+            if (job.error) throw new Error(job.error);
+            if (!job.entry?.chartUrl || !job.entry?.audioUrl) throw new Error("Unduhan selesai tapi chart/audio tidak ditemukan di cache.");
+            entry = { ...r, ...job.entry, cached: true };
+            break;
+          }
+        }
+      }
+    } else {
+      setLoadStage("Chart ada di cache lokal, mengambil file chart…", 0);
+    }
+    if (!isCurrentLoad(seq)) return false;
+    // Paket besar terdeteksi dari durasi/ukuran: beri keterangan dulu.
+    const bigDur = entry.songLengthMs && entry.songLengthMs > 15 * 60 * 1000;
+    const bigAudio = entry.audioBytes && entry.audioBytes > 60 * 1048576;
+    if (bigDur || bigAudio) {
+      const ok = await confirmBigPackage(
+        `Paket besar: durasi ${fmtDur(entry.songLengthMs) || "tidak diketahui"}, audio ${fmtMB(entry.audioBytes)}. ` +
+        `Decode bisa lama dan makan memori. Lanjutkan, atau batal dan pilih lagu satuan lain.`);
+      if (!ok || !isCurrentLoad(seq)) { status.textContent = "Memuat paket besar dibatalkan."; return false; }
+      $("loadContinue").classList.add("hidden");
+    }
+    setLoadStage("Mengambil file chart dari cache…", 0);
+    const chartBuf = await withTimeout(
+      fetchWithProgress(entry.chartUrl!, signal, "file chart", (pct, got, total) =>
+        setLoadStage(`Mengambil file chart… ${fmtMB(got)}${total ? ` / ${fmtMB(total)}` : ""}`, pct)),
+      120000, "Mengambil file chart melewati 2 menit. Backend lokal mungkin macet, restart npm run dev lalu coba lagi.");
+    if (!isCurrentLoad(seq)) return false;
+    const chartName = entry.chartName || "notes.chart";
+    setLoadStage("Membaca note chart…", null);
+    await new Promise((res2) => setTimeout(res2, 30));
+    const chart = chartName.endsWith(".chart")
+      ? parseDotChart(new TextDecoder().decode(chartBuf), chartName)
+      : parseMidi(chartBuf, chartName);
+    if (!isCurrentLoad(seq)) return false;
+    setImportedChart(chart);
+    $("clearChart").classList.remove("hidden");
+    const audioBuf = await withTimeout(
+      fetchWithProgress(entry.audioUrl!, signal, "audio", (pct, got, total) =>
+        setLoadStage(`Mengambil audio pasangan chart… ${fmtMB(got)}${total ? ` / ${fmtMB(total)}` : ""}`, pct)),
+      180000, "Mengambil audio melewati 3 menit. Backend lokal mungkin macet, restart npm run dev lalu coba lagi.");
+    if (!isCurrentLoad(seq)) return false;
+    setLoadStage(`Decode audio ${fmtMB(audioBuf.byteLength)}${entry.songLengthMs ? `, durasi ${fmtDur(entry.songLengthMs)}` : ""}…`, null);
+    status.textContent = `Decode audio ${entry.name}…`;
+    await withTimeout(
+      decodeAndAnalyze(audioBuf, `${entry.artist ? `${entry.artist} — ` : ""}${entry.name}`),
+      180000,
+      "Decode audio melewati 3 menit dan dihentikan. Lagunya terlalu panjang/besar untuk dimuat, pilih lagu satuan lain.");
+    if (!isCurrentLoad(seq)) return false;
+    setLoadStage("Siap, mulai main…", 100);
+    void refreshEnchorCache();
+    startGame("enchor");
+    if (importedChart) {
+      status.textContent = `Dimainkan: ${enchorLabel(entry)} · ${variantLabel(importedChart)}` +
+        ` · varian tersedia: ${Object.keys(importedChart.variants).join("/")}.`;
+    }
+    return true;
+  } catch (err) {
+    if (!isCurrentLoad(seq) || (err instanceof DOMException && err.name === "AbortError")) {
+      status.textContent = "Memuat lagu dibatalkan.";
+      return false;
+    }
+    const msg = err instanceof Error ? err.message : "Chart Enchor gagal dimuat.";
+    status.textContent = msg;
+    setLoadStage(`Gagal: ${msg}`, null);
+    return false;
+  } finally {
+    if (isCurrentLoad(seq)) hideLoad();
+    playBtn.disabled = false;
+    playBtn.textContent = "▶ PLAY";
+  }
+}
+
+// ---------- Alur pilih lagu -> kesulitan -> PLAY ----------
+let selectedDifficulty: Difficulty | null = null;
+let pendingPlay: (() => void | Promise<void>) | null = null;
+const DIFF_ORDER: Difficulty[] = ["easy", "medium", "hard", "expert", "brutal"];
+
+// Satu-satunya pintu ke gameplay lagu: layar kesulitan dulu, klik
+// kesulitan, tombol PLAY besar muncul, baru PLAY menjalankan pendingPlay.
+// Semua jalur (kategori, playlist, cache, Ambil Lagu YouTube, pencarian
+// ketik, import chart) lewat sini; tidak ada kesulitan diam-diam.
+function showDifficultySelection(
+  title: string, difficulties: string[],
+  play: () => void | Promise<void>,
+  from: "songs" | "playlist" | "more" = "songs",
+  note = "",
+): void {
+  $("diffNote").textContent = note;
+  diffReturn = from;
+  $("diffBack").textContent = from === "more" ? "← Lainnya" : from === "playlist" ? "← Playlist" : "← Lagu";
+  selectedDifficulty = null;
+  pendingPlay = play;
+  showScreen("diff");
+  $("selectedSongTitle").textContent = title;
+  $("selectedPlay").classList.add("hidden");
+  const wrap = $("diffChoices");
+  wrap.innerHTML = "";
+  const avail = difficulties.map((d) => d.toLowerCase());
+  for (const d of DIFF_ORDER) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `diffChoice diff-${d}`;
+    // Brutal memakai varian Expert chart; tanpa Expert tidak tersedia.
+    const ok = !avail.length || avail.includes("default") || avail.includes(d === "brutal" ? "expert" : d);
+    const dName = document.createElement("span");
+    dName.className = "diffName";
+    dName.textContent = DIFF[d].label;
+    const dSub = document.createElement("span");
+    dSub.className = "diffSub";
+    dSub.textContent = !ok ? "tidak ada di chart ini"
+      : d === "brutal" ? "chart Expert · scroll paling cepat"
+      : `chart ${DIFF[d].label}`;
+    b.append(dName, dSub);
+    b.disabled = !ok;
+    if (ok) b.addEventListener("click", () => {
+      b.blur();
+      selectedDifficulty = d;
+      difficulty = d;
+      syncDensityFromDifficulty();
+      wrap.querySelectorAll(".diffChoice").forEach((x) => x.classList.remove("chosen"));
+      b.classList.add("chosen");
+      $("selectedPlay").classList.remove("hidden");
+    });
+    wrap.appendChild(b);
+  }
+}
+
+function selectSong(r: EnchorResult, from: "songs" | "playlist" | "more" = "songs"): void {
+  const artist = cleanDisplay(r.artist);
+  showDifficultySelection(
+    `${artist ? `${artist} — ` : ""}${cleanDisplay(r.name)}`, r.difficulties || [],
+    () => playEnchorChart(r).then(() => undefined), from);
+}
+
+
+// Baris lagu satu baris: judul besar, artis redup, badge kesulitan/cache
+// kecil di kanan. Semua teks lewat textContent, bukan innerHTML.
+function songRowContent(r: EnchorResult, index?: number): HTMLElement {
+  const wrap = document.createElement("span");
+  wrap.className = "songMain";
+  if (index !== undefined) {
+    const num = document.createElement("span");
+    num.className = "songNum";
+    num.textContent = String(index + 1);
+    wrap.appendChild(num);
+  }
+  const text = document.createElement("span");
+  text.className = "songText";
+  const title = document.createElement("span");
+  title.className = "songName";
+  title.textContent = cleanDisplay(r.name) || "Tanpa judul";
+  const sub = document.createElement("span");
+  sub.className = "songArtist";
+  const charter = cleanDisplay(r.charter);
+  sub.textContent = [cleanDisplay(r.artist), charter ? `chart ${charter}` : ""]
+    .filter(Boolean).join(" · ");
+  text.append(title, sub);
+  wrap.appendChild(text);
+  const badges = document.createElement("span");
+  badges.className = "songBadges";
+  const diffs = (r.difficulties || []).map((d) => d.toLowerCase())
+    .filter((d) => ["easy", "medium", "hard", "expert"].includes(d));
+  if (diffs.length) {
+    const b = document.createElement("span");
+    b.className = "badge badgeDiff";
+    b.textContent = diffs.length === 4 ? "EASY–EXPERT"
+      : diffs.map((d) => d.toUpperCase()).join(" · ");
+    b.title = `Varian chart: ${diffs.join(", ")}`;
+    badges.appendChild(b);
+  }
+  if (r.cached) {
+    const b = document.createElement("span");
+    b.className = "badge badgeCache";
+    b.textContent = "💾 cache";
+    badges.appendChild(b);
+  }
+  wrap.appendChild(badges);
+  return wrap;
+}
+
+let cachedSongs: EnchorResult[] = [];
+function renderEnchorResults(el: HTMLElement, allResults: EnchorResult[], heading: string, addAll = false): void {
+  const results = allResults.filter((r) => !isAlbumPack(r))
+    .map((r) => cachedSongs.some((c) => c.md5 === r.md5) ? { ...r, cached: true } : r);
+  el.innerHTML = "";
+  if (!results.length) return;
+  const head = document.createElement("p");
+  head.className = "listHead";
+  head.textContent = heading;
+  el.appendChild(head);
+  if (addAll) {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "addAllBtn";
+    all.textContent = `➕ Tambah semua (${results.length}) ke playlist`;
+    all.addEventListener("click", () => { all.blur(); addAllToPlaylist(results); });
+    el.appendChild(all);
+  }
+  for (const r of results) {
+    const row = document.createElement("div");
+    row.className = "enchorRow";
+    const title = document.createElement("button");
+    title.type = "button";
+    title.className = "songPick";
+    title.appendChild(songRowContent(r));
+    title.addEventListener("click", () => { title.blur(); selectSong(r); });
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "addBtn";
+    add.textContent = playlist.some((x) => x.md5 === r.md5) ? "✓ Di playlist" : "+ Playlist";
+    add.title = "Tambah ke playlist";
+    add.addEventListener("click", () => { add.blur(); addToPlaylist(r); add.textContent = "✓ Di playlist"; });
+    row.append(title, add);
+    el.appendChild(row);
+  }
+}
+
+async function searchEnchorUi(browseQuery?: string, browseLabel?: string): Promise<void> {
+  const input = $("enchorQuery") as HTMLInputElement;
+  const status = $("enchorStatus");
+  const query = browseQuery !== undefined ? browseQuery : input.value.trim();
+  if (browseQuery === undefined && !query) { input.focus(); return; }
+  const btn = $("enchorSearch") as HTMLButtonElement;
+  btn.disabled = true;
+  status.textContent = `Mencari ${browseLabel ? `kategori ${browseLabel}` : `"${query}"`} di Enchor…`;
+  try {
+    const res = await fetch("/api/enchor/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    const data = await res.json().catch(() => null) as
+      { ok: boolean; results?: EnchorResult[]; error?: string } | null;
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `Pencarian Enchor gagal (${res.status}). Jalanin pakai npm run dev.`);
+    }
+    const results = data.results || [];
+    status.textContent = results.length
+      ? `${results.length} lagu. Klik lagu untuk lanjut.`
+      : `Tidak ada chart gitar buat "${query}" di Enchor.`;
+    renderEnchorResults($("enchorResults"), results, browseLabel ? `Kategori ${browseLabel}:` : "Hasil Enchor:", true);
+    showScreen("songs");
+  } catch (err) {
+    status.textContent = err instanceof Error ? err.message : "Pencarian Enchor gagal.";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+
+// ---------- Playlist Enchor (tanpa ketik: jelajah kategori) ----------
+// Kategori siap klik, semuanya terverifikasi mengembalikan hasil dari
+// Enchor asli. Playlist tersimpan di localStorage dan hanya daftar lagu
+// di lobi untuk dipilih satu-satu (alur Guitar Hero II): selesai lagu
+// tampil layar hasil, lalu pemain sendiri yang kembali ke lobi.
+const BROWSE_CATEGORIES: Array<{ label: string; query: string }> = [
+  { label: "🆕 Terbaru", query: "" },
+  { label: "Avenged Sevenfold", query: "Avenged Sevenfold" },
+  { label: "Green Day", query: "Green Day" },
+  { label: "Metallica", query: "Metallica" },
+  { label: "Linkin Park", query: "Linkin Park" },
+  { label: "My Chemical Romance", query: "My Chemical Romance" },
+  { label: "Paramore", query: "Paramore" },
+  { label: "System of a Down", query: "System of a Down" },
+];
+const PLAYLIST_KEY = "kebut-hero-playlist-v1";
+let playlist: EnchorResult[] = [];
+
+function savePlaylist(): void {
+  try {
+    localStorage.setItem(PLAYLIST_KEY, JSON.stringify({ items: playlist }));
+  } catch { /* localStorage penuh/diblokir: playlist sesi ini saja */ }
+}
+function loadPlaylist(): void {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PLAYLIST_KEY) || "null") as
+      { items?: EnchorResult[] } | null;
+    if (raw && Array.isArray(raw.items)) {
+      playlist = raw.items.filter((x) => x && typeof x.md5 === "string" && x.name && !isAlbumPack(x));
+    }
+  } catch { playlist = []; }
+}
+function playlistStatusText(msg: string): void {
+  const el = document.getElementById("playlistStatus");
+  if (el) el.textContent = msg;
+}
+function renderPlaylist(): void {
+  $("playlistToggle").textContent = `Playlist (${playlist.length})`;
+  $("lobbyPlaylist").textContent = `PLAYLIST (${playlist.length})`;
+  const list = $("playlistList");
+  list.innerHTML = "";
+  if (!playlist.length) {
+    playlistStatusText("Kosong. Klik artis di atas, lalu + Playlist di lagu yang mau dimainkan.");
+    return;
+  }
+  playlist.forEach((raw, i) => {
+    const cachedEntry = cachedSongs.find((c) => c.md5 === raw.md5);
+    const r = cachedEntry ? { ...raw, ...cachedEntry, cached: true } : raw;
+    const row = document.createElement("div");
+    row.className = "enchorRow";
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "songPick";
+    main.appendChild(songRowContent(r, i));
+    main.addEventListener("click", () => { main.blur(); selectSong(r, "playlist"); });
+    const mk = (label: string, title: string, fn: () => void, disabled = false) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "iconBtn";
+      b.textContent = label; b.title = title; b.disabled = disabled;
+      b.setAttribute("aria-label", title);
+      b.addEventListener("click", () => { b.blur(); fn(); });
+      return b;
+    };
+    row.append(main,
+      mk("↑", "Naik", () => movePlaylistItem(i, -1), i === 0),
+      mk("↓", "Turun", () => movePlaylistItem(i, 1), i === playlist.length - 1),
+      mk("✕", "Hapus dari playlist", () => {
+        playlist.splice(i, 1); savePlaylist(); renderPlaylist();
+      }));
+    list.appendChild(row);
+  });
+}
+function movePlaylistItem(i: number, dir: number): void {
+  const j = i + dir;
+  if (j < 0 || j >= playlist.length) return;
+  [playlist[i], playlist[j]] = [playlist[j]!, playlist[i]!];
+  savePlaylist(); renderPlaylist();
+}
+function addToPlaylist(r: EnchorResult): void {
+  if (isAlbumPack(r)) { playlistStatusText("Paket album/setlist tidak masuk playlist. Pilih lagu satuannya."); return; }
+  if (playlist.some((x) => x.md5 === r.md5)) {
+    playlistStatusText(`Sudah ada di playlist: ${enchorLabel(r)}`);
+    return;
+  }
+  playlist.push({ ...r });
+  savePlaylist(); renderPlaylist();
+  playlistStatusText(`Masuk playlist (${playlist.length}): ${enchorLabel(r)}`);
+}
+function addAllToPlaylist(results: EnchorResult[]): void {
+  let added = 0;
+  for (const r of results.filter((x) => !isAlbumPack(x))) {
+    if (!playlist.some((x) => x.md5 === r.md5)) { playlist.push({ ...r }); added++; }
+  }
+  savePlaylist(); renderPlaylist();
+  playlistStatusText(added
+    ? `${added} chart masuk playlist, total ${playlist.length}. Klik lagunya, pilih kesulitan, lalu PLAY.`
+    : "Semua hasil itu sudah ada di playlist.");
+}
+function renderBrowseChips(): void {
+  const wrap = $("browseChips");
+  wrap.innerHTML = "";
+  for (const cat of BROWSE_CATEGORIES) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn alt small chipBtn";
+    b.textContent = cat.label;
+    b.addEventListener("click", () => { b.blur(); void searchEnchorUi(cat.query, cat.label); });
+    wrap.appendChild(b);
+  }
+}
+
+async function refreshEnchorCache(): Promise<void> {
+  try {
+    const res = await fetch("/api/enchor/cache");
+    if (!res.ok) return;
+    const data = await res.json() as { ok: boolean; results?: EnchorResult[] };
+    if (data.ok && data.results?.length) {
+      cachedSongs = data.results.filter((r) => !isAlbumPack(r));
+      renderPlaylist();
+      // Daftar lagu awal = lagu cache (offline), menyatu di satu daftar.
+      if (!$("enchorResults").children.length) {
+        renderEnchorResults($("enchorResults"), cachedSongs, "💾 Lagu di cache lokal (bisa offline):");
+      }
+    }
+  } catch { /* backend belum jalan, daftar cache kosong saja */ }
 }
 
 // ---------- Mapping stick / gitar USB (remap manual, tanpa hardcode) ----------
@@ -5092,7 +6127,30 @@ function pollLatencyPad(): void {
 }
 
 // ---------- Tombol UI ----------
-$("playDemo").addEventListener("click", () => startGame("demo"));
+// Navigasi layar lobi ala Guitar Hero II.
+$("lobbyPlay").addEventListener("click", (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  showScreen("songs");
+  if (!$("enchorResults").children.length) void searchEnchorUi("", "Terbaru");
+});
+$("lobbyPlaylist").addEventListener("click", (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  renderPlaylist();
+  showScreen("playlist");
+});
+$("lobbyMore").addEventListener("click", (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  showScreen("more");
+});
+$("songsBack").addEventListener("click", () => showScreen("lobby"));
+$("playlistBack").addEventListener("click", () => showScreen("lobby"));
+$("moreBack").addEventListener("click", () => showScreen("lobby"));
+$("diffBack").addEventListener("click", () => showScreen(diffReturn));
+$("playDemo").addEventListener("click", (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  showDifficultySelection("Lagu Demo", ["easy", "medium", "hard", "expert"],
+    () => startGame("demo"), "more");
+});
 $("pauseBtn").addEventListener("click", (e) => {
   (e.currentTarget as HTMLElement).blur();
   if (phase === "playing" || phase === "countdown") pauseGame();
@@ -5103,6 +6161,25 @@ $("pauseRestart").addEventListener("click", (e) => { (e.currentTarget as HTMLEle
 $("pauseQuit").addEventListener("click", () => quitToMenu());
 $("pauseLatency").addEventListener("click", () => openLatency());
 $("ytPlay").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); void startYouTubeAudio(); });
+$("enchorSearch").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); void searchEnchorUi(); });
+$("enchorQuery").addEventListener("keydown", (e) => {
+  if ((e as KeyboardEvent).key === "Enter") { e.preventDefault(); void searchEnchorUi(); }
+});
+void refreshEnchorCache();
+loadPlaylist();
+renderBrowseChips();
+renderPlaylist();
+$("selectedPlay").addEventListener("click", (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  if (!pendingPlay || !selectedDifficulty) return;
+  void pendingPlay();
+});
+$("loadCancel").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); cancelLoad(); });
+$("loadContinue").addEventListener("click", (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  $("loadContinue").classList.add("hidden");
+  if (loadContinueResolve) { loadContinueResolve(true); loadContinueResolve = null; }
+});
 $("pickChart").addEventListener("click", () => ($("chartInput") as HTMLInputElement).click());
 $("clearChart").addEventListener("click", clearImportedChart);
 $("chartInput").addEventListener("change", async (e) => {
@@ -5113,25 +6190,9 @@ $("chartInput").addEventListener("change", async (e) => {
 });
 $("offsetMinus").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); setSyncOffsetMs(syncOffsetMs - 50, true); });
 $("offsetPlus").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); setSyncOffsetMs(syncOffsetMs + 50, true); });
-$("densityBtn").addEventListener("click", (e) => {
-  (e.currentTarget as HTMLElement).blur();
-  const order: Density[] = ["santai", "normal", "brutal"];
-  density = order[(order.indexOf(density) + 1) % order.length]!;
-  ($("density") as HTMLSelectElement).value = density;
-  (e.currentTarget as HTMLElement).textContent = `Kepadatan: ${DENSITY[density].label}`;
-  if (fileBuffer && !importedChart && phase === "playing") {
-    analyzedRaw = analyzeBuffer(fileBuffer);
-    rebuildFutureNotes();
-  }
-  setJudge(`KEPADATAN ${DENSITY[density].label.toUpperCase()}`, "#ffd76a");
-});
 $("ytRestart").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); startGame(lastSource); });
 $("ytExit").addEventListener("click", () => quitToMenu());
 $("ytStick").addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); openRemap(); });
-$("density").addEventListener("change", (e) => {
-  density = (e.target as HTMLSelectElement).value as Density;
-  $("densityBtn").textContent = `Kepadatan: ${DENSITY[density].label}`;
-});
 $("offsetSlider").addEventListener("input", (e) => {
   setSyncOffsetMs(Number((e.target as HTMLInputElement).value));
 });
@@ -5265,7 +6326,6 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 void checkBackendHealth();
-if (new URLSearchParams(location.search).get("autostart") === "demo") startGame("demo");
 if (new URLSearchParams(location.search).get("latency") === "1") openLatency();
 requestAnimationFrame(frame);
 
@@ -5289,6 +6349,8 @@ requestAnimationFrame(frame);
   get guitarist3d() { return { ready: guitarist3d.ready, failed: guitarist3d.failed }; },
   get health() { return health; },
   get analysis() { return lastAnalysisDebug; },
+  get beatGrid() { return songBeat; },
+  get gridShiftMs() { return lastGridShiftMs; },
   get latency() {
     return {
       outputMs: Math.round(audioOutputLatencySec() * 1000),

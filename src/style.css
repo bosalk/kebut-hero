@@ -494,3 +494,425 @@ h1{
 }
 #health{top:auto;bottom:30px;height:62%}
 #rockText{bottom:2px;font-size:clamp(24px,3.6vw,40px)}
+.enchorResults{display:flex;flex-direction:column;gap:6px;width:100%;align-items:stretch}
+.enchorResults .note{margin:4px 0 0;text-align:left}
+.enchorItem{text-align:left;white-space:normal;line-height:1.35}
+#enchorQuery{width:100%;box-sizing:border-box;padding:12px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.45);color:#fff;font-size:15px;text-align:center}
+
+/* ===== Menu utama ringkas satu layar ===== */
+#menu{justify-content:center;gap:0;padding:18px;overflow-y:auto}
+.menuShell{width:min(880px,96vw);display:flex;flex-direction:column;gap:14px;
+  background:rgba(12,10,20,.86);border:1px solid rgba(255,215,106,.28);border-radius:22px;
+  padding:22px 26px;box-shadow:0 24px 60px rgba(0,0,0,.55);backdrop-filter:blur(4px)}
+.menuHead{display:flex;align-items:center;justify-content:space-between;gap:16px}
+#menu h1{font-size:clamp(38px,5.2vw,58px);line-height:1;white-space:nowrap}
+#menu .keys{gap:6px;flex:none}
+#menu .key{width:36px;height:36px;border-radius:10px;font-size:15px}
+.menuBar{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;justify-content:center;
+  padding:10px 14px;border:1px solid rgba(255,255,255,.12);border-radius:14px;background:rgba(255,255,255,.04)}
+.menuBar label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#cfc9e8}
+#menu select{padding:8px 14px;font-size:14px;border-radius:10px}
+.offsetCtl input[type=range]{width:150px;accent-color:#ff9a2e;pointer-events:auto}
+#menu #offsetValue{min-width:58px;text-align:left}
+.menuMain,.menuEnchor{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.menuPlayRow{display:flex;gap:10px;align-items:stretch}
+.menuPlayRow input{flex:1;min-width:0;pointer-events:auto;padding:13px 16px;border-radius:12px;
+  border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.45);color:#fff;font-size:15px;text-align:left}
+.menuPlayRow input::placeholder{color:#9d96c4}
+#menu #ytPlay{flex:none;padding:13px 30px;font-size:17px;border-radius:12px;transform:none}
+#menu #ytPlay:hover{transform:translateY(-1px)}
+#menu #enchorSearch{flex:none;border-radius:12px;transform:none}
+.menuHint{font-size:12.5px;color:#9d96c4;text-align:left}
+#menu .note{max-width:none;text-align:left;font-size:12.5px;line-height:1.45}
+#menu .note:empty{display:none}
+.menuActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
+#menu .btn.alt.small{padding:9px 18px;font-size:13.5px;border-radius:10px;transform:none;border-width:1px}
+#menu .btn.alt.small:hover{transform:translateY(-1px)}
+.menuEnchor{border-top:1px solid rgba(255,255,255,.1);padding-top:14px}
+#menu .enchorResults{max-height:132px;overflow-y:auto;pointer-events:auto}
+#menu .enchorResults:empty{display:none}
+.menuFoot{display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(255,255,255,.1);padding-top:12px}
+.menuMeta{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:11.5px;color:#8f88b5;text-align:left}
+.menuMeta span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu #status{color:#ffd76a;font-weight:700}
+@media (max-width:720px){
+  .menuShell{padding:16px}
+  .menuHead{flex-direction:column;gap:8px}
+  .menuPlayRow{flex-direction:column}
+  #menu #ytPlay,#menu #enchorSearch{width:100%}
+  .offsetCtl input[type=range]{width:110px}
+}
+@media (max-height:760px){
+  #menu{padding:10px}
+  .menuShell{gap:10px;padding:14px 20px}
+  #menu h1{font-size:38px}
+  #menu .key{width:30px;height:30px;font-size:13px}
+  .menuBar{padding:7px 12px}
+  .menuPlayRow input{padding:10px 14px}
+  #menu #ytPlay{padding:10px 24px;font-size:15px}
+  .menuEnchor{padding-top:10px}
+  .menuFoot{padding-top:9px}
+  #menu .enchorResults{max-height:84px}
+}
+#menu #enchorQuery{text-align:left}
+
+/* Jelajah kategori + playlist */
+.browseChips{display:flex;flex-wrap:wrap;gap:6px}
+#menu .chipBtn{padding:7px 14px;font-size:12.5px;border-radius:999px}
+.enchorRow{display:flex;gap:6px;align-items:stretch}
+.enchorRow .enchorItem{flex:1;min-width:0}
+#menu .addBtn{flex:none;padding:9px 12px;font-size:12.5px;border-radius:10px;transform:none;border-width:1px}
+.menuPlaylist{border-top:1px solid rgba(255,255,255,.1);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+#playlistPanel{display:flex;flex-direction:column;gap:8px}
+#playlistPanel.hidden{display:none}
+#menu #playlistList{max-height:168px;overflow-y:auto;pointer-events:auto}
+.addAllBtn{font-weight:800}
+
+/* ===== Menu simpel: satu alur ===== */
+.menuShell{width:min(760px,96vw);gap:18px}
+.menuHead{align-items:center}
+.diffCtl{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:800;color:#cfc9e8}
+#menu .diffCtl select{font-size:16px;padding:10px 16px}
+.stepBlock{display:flex;flex-direction:column;gap:10px}
+.stepBlock h2{font-size:19px;font-weight:900;color:#fff;display:flex;align-items:center;gap:10px;margin:0}
+.stepNum{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;
+  background:linear-gradient(180deg,#ffd76a,#ff9a2e);color:#2a1503;font-size:16px;flex:none}
+.browseChips{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+#menu .chipBtn{padding:16px 10px;font-size:16px;font-weight:800;border-radius:14px;text-align:center;transform:none}
+#menu .chipBtn:hover{transform:translateY(-1px);border-color:#ffd76a}
+#menu #enchorResults{max-height:236px}
+.songTitle{flex:1;min-width:0;align-self:center;font-size:14.5px;font-weight:700;color:#f2efff;
+  padding:8px 4px;line-height:1.3}
+#menu .mainBtn{border-color:rgba(255,215,106,.8);color:#ffd76a;font-weight:900}
+.playlistBlock{border-top:1px solid rgba(255,255,255,.12);padding-top:16px}
+.playlistHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.playlistOpts{display:flex;gap:6px}
+.miniOpt{pointer-events:auto;cursor:pointer;background:none;border:1px solid rgba(255,255,255,.22);
+  color:#cfc9e8;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700}
+.miniOpt.hidden{display:none}
+#menu #playlistList{max-height:132px}
+#menu .bigPlay{width:100%;padding:20px;font-size:24px;border-radius:16px;transform:none;letter-spacing:.04em}
+#menu .bigPlay:hover{transform:translateY(-1px)}
+#menu .bigPlay:disabled{opacity:.35;box-shadow:none}
+.menuMore{border-top:1px solid rgba(255,255,255,.12);padding-top:12px}
+.menuMore summary{cursor:pointer;pointer-events:auto;font-size:15px;font-weight:800;color:#9d96c4;
+  list-style:none;padding:6px 2px}
+.menuMore summary::-webkit-details-marker{display:none}
+.menuMore summary::after{content:" ▾"}
+.menuMore[open] summary::after{content:" ▴"}
+.moreBody{display:flex;flex-direction:column;gap:10px;padding-top:10px}
+.moreBody .offsetCtl{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#cfc9e8}
+@media (max-height:760px){
+  .menuShell{gap:12px}
+  #menu .chipBtn{padding:11px 8px;font-size:14.5px}
+  #menu #enchorResults{max-height:150px}
+  #menu .bigPlay{padding:15px;font-size:20px}
+  #menu #playlistList{max-height:104px}
+}
+
+/* Alur: klik lagu -> pilih kesulitan -> PLAY */
+.selectBlock{border-top:1px solid rgba(255,215,106,.25);padding-top:14px}
+.selectBlock h2{font-size:18px;line-height:1.35}
+.diffChoices{display:flex;flex-wrap:wrap;gap:8px}
+#menu .diffChoice{flex:1 1 120px;padding:16px 10px;font-size:17px;font-weight:900;border-radius:14px;transform:none}
+#menu .diffChoice.chosen{background:linear-gradient(180deg,#ffe27a,#ffb02e);color:#241a00;border-color:#ffd76a}
+#menu .diffChoice:disabled{opacity:.35;cursor:not-allowed}
+#menu .songPick{text-align:left;font-size:14.5px;font-weight:700}
+
+/* Panel memuat lagu: progres, tahap, batal */
+.loadBlock{border-top:1px solid rgba(255,215,106,.25);padding-top:14px}
+.loadBlock h2{font-size:16px;line-height:1.35}
+.loadBarWrap{height:14px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:10px 0}
+.loadBar{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ffb02e,#ffe27a);transition:width .3s ease}
+.loadBar.indeterminate{animation:loadSlide 1.1s ease-in-out infinite alternate}
+@keyframes loadSlide{from{margin-left:0}to{margin-left:60%}}
+.loadBtns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+
+/* ===== Layar terpisah ala Guitar Hero II: satu layar satu keputusan ===== */
+#menu{overflow:hidden}
+.menuShell{width:min(680px,96vw);max-height:calc(100vh - 36px)}
+.screen{display:flex;flex-direction:column;gap:14px;min-height:0}
+.screen.hidden{display:none}
+#screenLobby{align-items:stretch;text-align:center;gap:22px;padding:18px 6px}
+#screenLobby .menuHead{justify-content:center}
+#screenLobby h1{font-size:clamp(44px,7vw,72px)}
+.lobbyNav{display:flex;flex-direction:column;gap:12px;width:min(420px,100%);margin:0 auto}
+#menu .lobbyBtn{width:100%;padding:20px;font-size:24px;font-weight:900;letter-spacing:.06em;border-radius:16px;transform:none}
+#menu .lobbyBtn.main{background:linear-gradient(180deg,#ffe27a,#ffb02e);color:#241a00;border-color:#ffd76a;font-size:30px;padding:24px}
+#menu .lobbyBtn:hover{transform:translateY(-1px)}
+.screenHead{display:flex;align-items:center;gap:14px}
+.screenHead h2{font-size:24px;font-weight:900;color:#fff;margin:0;line-height:1.25}
+#menu .backBtn{flex:none;padding:10px 18px;font-size:15px;font-weight:800;border-radius:999px;transform:none}
+#screenSongs .browseChips{display:flex;flex-wrap:wrap;gap:6px}
+#screenSongs .chipBtn{padding:9px 16px;font-size:14px;border-radius:999px}
+#menu .songList{flex:1;min-height:0;max-height:none;overflow-y:auto;pointer-events:auto;padding-right:4px}
+#menu .songList .songPick,#menu .songList .enchorItem{font-size:16px;padding:14px 16px}
+#screenDiff .diffChoices{flex-direction:column;flex-wrap:nowrap;gap:10px}
+#screenDiff .diffChoice{flex:none;width:100%;padding:18px;font-size:21px;text-align:center}
+#screenMore .moreBody{overflow-y:auto;min-height:0;padding-right:4px}
+#loadPanel h2{font-size:20px;color:#fff;margin:0;line-height:1.35}
+@media (max-height:760px){
+  #menu .lobbyBtn{padding:15px;font-size:20px}
+  #menu .lobbyBtn.main{font-size:25px;padding:18px}
+  #screenDiff .diffChoice{padding:13px;font-size:18px}
+}
+
+/* ============================================================
+   REDESAIN UI: satu sistem visual panggung rock.
+   Kartu lebar memanfaatkan layar, tipografi besar, baris lagu
+   satu baris, scrollbar gelap, tombol konsisten.
+   Alur tidak berubah: lobi -> lagu -> kesulitan -> PLAY -> lobi.
+   ============================================================ */
+:root{
+  --bg:#0a0910; --card:rgba(18,15,26,.92); --card2:rgba(255,255,255,.045);
+  --line:rgba(255,255,255,.13); --lineAmber:rgba(255,183,80,.45);
+  --ink:#f5f1e8; --muted:#a79fc0; --faint:#7c7596;
+  --amber:#ffb02e; --amber2:#ffe27a; --red:#ff4757;
+}
+html,body{background:var(--bg);color:var(--ink)}
+.panel{background:radial-gradient(ellipse at 50% 30%,rgba(46,26,12,.42),rgba(6,5,10,.8) 78%)}
+
+/* Scrollbar gelap menyatu di semua daftar/panel */
+.songList,.moreBody,.panel,#menu .enchorResults{scrollbar-width:thin;scrollbar-color:#4a3d2a transparent}
+.songList::-webkit-scrollbar,.moreBody::-webkit-scrollbar,.panel::-webkit-scrollbar{width:10px}
+.songList::-webkit-scrollbar-track,.moreBody::-webkit-scrollbar-track,.panel::-webkit-scrollbar-track{background:transparent}
+.songList::-webkit-scrollbar-thumb,.moreBody::-webkit-scrollbar-thumb,.panel::-webkit-scrollbar-thumb{
+  background:#4a3d2a;border-radius:999px;border:2px solid rgba(10,9,16,.9)}
+.songList::-webkit-scrollbar-thumb:hover,.moreBody::-webkit-scrollbar-thumb:hover{background:#6b5636}
+
+/* Kartu menu lebar + tinggi layar */
+#menu{padding:24px}
+.menuShell{
+  width:min(1080px,96vw);height:min(920px,calc(100dvh - 48px));max-height:none;
+  display:flex;flex-direction:column;
+  background:var(--card);border:1px solid var(--lineAmber);border-radius:26px;
+  padding:34px 40px;box-shadow:0 34px 90px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);
+  backdrop-filter:blur(6px);
+}
+.screen{flex:1;min-height:0;gap:18px}
+.screenHead{gap:18px}
+.screenHead h2{font-size:32px;font-weight:900;letter-spacing:.01em;line-height:1.2;min-width:0}
+#menu .backBtn{
+  flex:none;pointer-events:auto;cursor:pointer;
+  padding:11px 20px;font-size:15px;font-weight:800;border-radius:999px;
+  background:var(--card2);color:var(--ink);border:1px solid var(--line);
+  transform:none;box-shadow:none;letter-spacing:0;
+}
+#menu .backBtn:hover{border-color:var(--lineAmber);color:var(--amber2);transform:none}
+
+/* Tombol konsisten */
+#menu .btn{transform:none;border-radius:16px;letter-spacing:.03em}
+#menu .btn:hover{transform:translateY(-1px)}
+#menu .btn:active{transform:translateY(1px) scale(.99)}
+.btn{background:linear-gradient(180deg,var(--amber2),var(--amber));color:#241a00;
+  border:1px solid rgba(255,226,122,.8);box-shadow:0 10px 30px rgba(255,160,40,.35)}
+.btn.alt{background:var(--card2);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.btn.alt:hover{border-color:var(--lineAmber);color:var(--amber2)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* ---- Lobi ---- */
+#screenLobby{justify-content:center;align-items:center;text-align:center;gap:20px;padding:0}
+#screenLobby h1{font-size:clamp(56px,8vw,96px);transform:none;white-space:nowrap}
+.lobbyTag{font-size:19px;font-weight:700;color:var(--muted);letter-spacing:.04em;margin-top:-6px}
+.lobbyKeys{gap:10px}
+.lobbyKeys .key{width:48px;height:48px;border-radius:14px;font-size:19px;background:rgba(10,8,18,.7)}
+.lobbyNav{width:min(480px,100%);gap:14px;margin-top:10px}
+#menu .lobbyBtn{padding:20px;font-size:23px;border-radius:18px}
+#menu .lobbyBtn.main{font-size:32px;padding:26px;letter-spacing:.08em}
+
+/* ---- Pilih lagu / playlist ---- */
+#screenSongs .browseChips{display:flex;flex-wrap:wrap;gap:9px}
+#menu .chipBtn{
+  pointer-events:auto;cursor:pointer;padding:11px 20px;font-size:15.5px;font-weight:800;
+  border-radius:999px;background:var(--card2);color:var(--ink);border:1px solid var(--line);
+  transform:none;box-shadow:none;letter-spacing:0;
+}
+#menu .chipBtn:hover{border-color:var(--lineAmber);color:var(--amber2);transform:translateY(-1px)}
+#menu .note{font-size:14.5px;color:var(--muted);line-height:1.5}
+#enchorStatus:empty,#playlistStatus:empty{display:none}
+#menu .songList{flex:1;min-height:0;max-height:none;overflow-y:auto;pointer-events:auto;
+  display:flex;flex-direction:column;gap:10px;padding:2px 6px 2px 2px}
+.listHead{font-size:13px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--faint);margin:2px 2px 0;text-align:left}
+.addAllBtn{
+  pointer-events:auto;cursor:pointer;width:100%;padding:14px;font-size:15px;font-weight:800;
+  border-radius:14px;background:transparent;color:var(--muted);
+  border:1.5px dashed rgba(255,183,80,.4);transition:color .15s,border-color .15s,background .15s;
+}
+.addAllBtn:hover{color:var(--amber2);border-color:var(--amber);background:rgba(255,176,46,.06)}
+.enchorRow{display:flex;gap:10px;align-items:stretch}
+.songPick{
+  pointer-events:auto;cursor:pointer;flex:1;min-width:0;text-align:left;
+  min-height:68px;padding:12px 18px;border-radius:16px;
+  background:var(--card2);border:1px solid var(--line);color:var(--ink);
+  transition:border-color .15s,background .15s,transform .15s;
+}
+.songPick:hover{border-color:var(--lineAmber);background:rgba(255,176,46,.07);transform:translateX(3px)}
+.songMain{display:flex;align-items:center;gap:16px;width:100%}
+.songNum{
+  flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  font-size:16px;font-weight:900;color:var(--amber2);
+  background:rgba(255,176,46,.12);border:1px solid rgba(255,183,80,.4);
+}
+.songText{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.songName{font-size:19px;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.songArtist{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.songArtist:empty{display:none}
+.songBadges{flex:none;display:flex;gap:7px;align-items:center}
+.badge{font-size:12px;font-weight:900;letter-spacing:.06em;padding:5px 10px;border-radius:999px;white-space:nowrap}
+.badgeDiff{color:var(--amber2);background:rgba(255,176,46,.13);border:1px solid rgba(255,183,80,.45)}
+.badgeCache{color:#9fe8bb;background:rgba(55,224,139,.12);border:1px solid rgba(55,224,139,.4)}
+.addBtn{
+  pointer-events:auto;cursor:pointer;flex:none;min-width:118px;padding:0 18px;
+  font-size:14.5px;font-weight:800;border-radius:16px;
+  background:transparent;color:var(--amber2);border:1px solid rgba(255,183,80,.45);
+  transition:background .15s,color .15s;
+}
+.addBtn:hover{background:rgba(255,176,46,.14)}
+.iconBtn{
+  pointer-events:auto;cursor:pointer;flex:none;width:50px;font-size:18px;font-weight:900;
+  border-radius:16px;background:var(--card2);color:var(--muted);border:1px solid var(--line);
+  transition:color .15s,border-color .15s,background .15s;
+}
+.iconBtn:hover:not(:disabled){color:var(--amber2);border-color:var(--lineAmber)}
+.iconBtn:disabled{opacity:.22;cursor:default}
+.autoPick{font-size:17px;font-weight:800;color:var(--amber2)}
+
+/* ---- Kesulitan + PLAY ---- */
+#screenDiff{gap:16px}
+#selectedSongTitle{font-size:30px}
+#diffNote:empty{display:none}
+#screenDiff .diffChoices{display:flex;flex-direction:column;gap:12px;flex:1;justify-content:center}
+.diffChoice{
+  pointer-events:auto;cursor:pointer;width:100%;flex:1;max-height:104px;
+  display:flex;align-items:center;justify-content:space-between;gap:18px;
+  padding:18px 28px;border-radius:18px;text-align:left;
+  background:var(--card2);border:1px solid var(--line);border-left:8px solid var(--dc,#888);
+  color:var(--ink);transition:border-color .15s,background .15s,transform .15s;
+}
+.diffChoice:hover:not(:disabled){background:rgba(255,255,255,.08);transform:translateX(3px)}
+.diff-easy{--dc:#37e08b}.diff-medium{--dc:#ffd32a}.diff-hard{--dc:#ff8c2e}
+.diff-expert{--dc:#ff4757}.diff-brutal{--dc:#c44dff}
+.diffName{font-size:28px;font-weight:900;letter-spacing:.02em}
+.diffSub{font-size:14.5px;font-weight:700;color:var(--muted);text-align:right}
+.diffChoice.chosen{background:linear-gradient(180deg,var(--amber2),var(--amber));color:#241a00;border-color:var(--amber2)}
+.diffChoice.chosen .diffSub{color:rgba(36,26,0,.72)}
+.diffChoice:disabled{opacity:.32;cursor:not-allowed}
+#menu .bigPlay{width:100%;padding:24px;font-size:30px;font-weight:900;letter-spacing:.1em;border-radius:18px}
+
+/* ---- Memuat ---- */
+#loadPanel{justify-content:center;gap:16px}
+#loadPanel h2{font-size:28px;font-weight:900;line-height:1.3}
+.loadBarWrap{height:18px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:6px 0}
+.loadBar{background:linear-gradient(90deg,var(--amber),var(--amber2))}
+#loadStage{font-size:16px}
+.loadBtns{gap:10px}
+#menu .loadBtns .btn{padding:13px 24px;font-size:15px;border-radius:12px}
+
+/* ---- Lainnya ---- */
+#screenMore .moreBody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;
+  gap:12px;padding:2px 6px 6px 2px}
+.moreLabel{font-size:13px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--amber);margin:14px 2px 0;text-align:left}
+.moreLabel:first-child{margin-top:0}
+.offsetCtl{display:flex;align-items:center;gap:16px;font-size:16px;font-weight:800;color:var(--ink);
+  background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:16px 20px}
+.offsetCtl input[type=range]{flex:1;width:auto;accent-color:var(--amber);pointer-events:auto;height:28px}
+#offsetValue{min-width:76px;text-align:right;color:var(--amber2);font-variant-numeric:tabular-nums}
+.menuPlayRow{display:flex;gap:12px;align-items:stretch}
+.menuPlayRow input{
+  flex:1;min-width:0;pointer-events:auto;padding:16px 20px;border-radius:14px;
+  border:1px solid var(--line);background:rgba(0,0,0,.45);color:var(--ink);font-size:16.5px;text-align:left;
+}
+.menuPlayRow input::placeholder{color:var(--faint)}
+.menuPlayRow input:focus{border-color:var(--lineAmber);outline:none}
+#menu #ytPlay,#menu #enchorSearch{flex:none;padding:16px 30px;font-size:16.5px;border-radius:14px}
+.menuActions{display:flex;flex-wrap:wrap;gap:10px}
+#menu .menuActions .btn.alt.small{padding:14px 22px;font-size:15.5px;border-radius:14px;transform:none}
+#ytChoices{display:flex;flex-direction:column;gap:10px}
+#ytChoices:empty{display:none}
+.menuMeta{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--faint);
+  border-top:1px solid var(--line);padding-top:14px;margin-top:8px;text-align:left}
+#status{color:var(--amber2);font-weight:700}
+#status:empty,#backendStatus:empty,#chartStatus:empty{display:none}
+
+/* ---- Hasil & jeda ---- */
+#over,#pauseOverlay{gap:22px;padding:28px}
+#over .big,#pauseOverlay .pauseTitle{font-size:clamp(48px,7vw,80px);font-weight:900;transform:none}
+#over .stats{
+  width:min(580px,94vw);background:var(--card);border:1px solid var(--lineAmber);
+  border-radius:22px;padding:24px 30px;backdrop-filter:blur(4px);
+  font-size:16.5px;line-height:1.5;color:var(--ink);
+}
+#over.fireworks .stats{background:rgba(14,12,22,.78)}
+.statScore{font-size:60px;font-weight:900;line-height:1.05;text-align:center;color:var(--amber2);
+  font-variant-numeric:tabular-nums;margin-bottom:12px;
+  text-shadow:0 0 26px rgba(255,160,40,.45)}
+.statRow{display:flex;justify-content:space-between;gap:24px;padding:10px 2px;
+  border-top:1px solid rgba(255,255,255,.09)}
+.statRow span{color:var(--muted);font-weight:700;text-align:left}
+.statRow b{font-variant-numeric:tabular-nums;text-align:right}
+#over .row{gap:14px}
+#over .btn{padding:18px 38px;font-size:19px;border-radius:16px;transform:none}
+#over .btn:hover{transform:translateY(-1px)}
+#pauseOverlay .sub{font-size:17px;color:var(--muted)}
+#pauseOverlay .pauseRow{flex-direction:column;align-items:center;gap:12px}
+#pauseOverlay .btn{width:min(440px,92vw);padding:18px;font-size:19px;border-radius:16px;transform:none}
+#pauseOverlay .btn:hover{transform:translateY(-1px)}
+#pauseOverlay .note{font-size:14px;color:var(--faint)}
+
+/* ---- Mapping stick & kalibrasi ---- */
+#remap,#latency{background:radial-gradient(ellipse at 50% 30%,rgba(46,26,12,.5),rgba(6,5,10,.94) 78%);gap:16px}
+#remap .big,#latency .big{font-size:clamp(36px,5vw,54px)}
+#remap .sub,#latency .sub{max-width:680px;font-size:16.5px}
+#remapRows{width:min(780px,94vw);gap:10px}
+.mapRow{padding:14px 18px;border-radius:16px;background:var(--card2);border:1px solid var(--line)}
+.mapRow b{font-size:16.5px}
+.mapBinding{font-size:15.5px}
+#remap .btn,#latency .btn{padding:15px 30px;font-size:16.5px;border-radius:14px;transform:none}
+#remap .btn:hover,#latency .btn:hover{transform:translateY(-1px)}
+#latencyTap{width:min(380px,88vw);padding:38px 0;font-size:36px;border-radius:24px}
+#latencyProgress{font-size:17px}
+
+/* ---- Layar kecil / pendek ---- */
+@media (max-width:760px){
+  #menu{padding:12px}
+  .menuShell{padding:22px 18px;height:calc(100dvh - 24px);border-radius:20px}
+  .screenHead h2{font-size:24px}
+  #selectedSongTitle{font-size:22px}
+  .songName{font-size:16.5px}
+  .songArtist{font-size:13px}
+  .badgeDiff{display:none}
+  .addBtn{min-width:0;padding:0 14px}
+  .iconBtn{width:44px}
+  .diffName{font-size:23px}
+  .diffSub{display:none}
+  .menuPlayRow{flex-direction:column}
+  #menu #ytPlay,#menu #enchorSearch{width:100%}
+  #screenLobby h1{font-size:52px}
+}
+@media (max-height:760px){
+  #menu{padding:12px}
+  .menuShell{height:calc(100dvh - 24px);padding:20px 28px}
+  #screenLobby h1{font-size:58px}
+  .lobbyKeys .key{width:38px;height:38px;font-size:16px}
+  #menu .lobbyBtn{padding:15px;font-size:20px}
+  #menu .lobbyBtn.main{padding:19px;font-size:26px}
+  .songPick{min-height:58px;padding:9px 16px}
+  .diffChoice{padding:13px 24px}
+  .diffName{font-size:23px}
+  #menu .bigPlay{padding:17px;font-size:24px}
+}
+
+/* Koreksi spesifisitas aturan lama berbasis ID */
+#menu #enchorResults,#menu #playlistList{flex:1;min-height:0;max-height:none;overflow-y:auto}
+#menu #ytUrl,#menu #enchorQuery{
+  border-radius:14px;background:rgba(0,0,0,.45);border:1px solid var(--line);
+  padding:16px 20px;font-size:16.5px;text-align:left;color:var(--ink);
+}
+#screenLobby .key{width:48px;height:48px;border-radius:14px;font-size:19px}
+.screenHead h2{text-align:left;flex:1}
+#screenDiff .diffChoices{justify-content:stretch}
+#screenDiff .diffChoice{flex:1;max-height:none;min-height:72px}
+@media (max-height:760px){#screenLobby .key{width:38px;height:38px;font-size:16px}}
+#pauseOverlay .pauseTitle{color:var(--amber2);text-shadow:0 0 30px rgba(255,160,40,.4),0 6px 30px rgba(0,0,0,.8);letter-spacing:.04em}

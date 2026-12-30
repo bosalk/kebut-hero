@@ -1,11 +1,5 @@
 # KEBUT HERO — Rhythm Gitar Web
-<p align="center">
-  <img width="32%" alt="Screenshot 2026-12-29 114326" src="https://github.com/user-attachments/assets/090b91b0-0635-4246-a7ec-3a4fa057dc61" />
-  <img width="32%" alt="Screenshot 2026-12-29 114320" src="https://github.com/user-attachments/assets/2ef6d931-11c7-4856-8e06-c5c37c59d7fd" />
-  <img width="32%" alt="Screenshot 2026-12-29 114343" src="https://github.com/user-attachments/assets/5f8a1977-386e-4964-8b89-ea4cc9845844" />
-</p>
 
-109f660 (update: FIX CHART)
 Game rhythm gitar 5 lane mirip Guitar Hero, buat dimainkan sendiri.
 Tempel link YouTube lagu rock, chart-nya dibuat dari ketukan lagu aslinya.
 
@@ -20,8 +14,6 @@ cadangan dan game tetap jalan.
 ## Jalanin (satu perintah)
 
 ```bash
-git clone https://github.com/bosalk/kebut-hero.git
-cd kebut-hero
 npm install
 npm run dev
 ```
@@ -80,6 +72,7 @@ mau bersih-bersih.
   fret bar mengikuti beat lagu (birama tiap 4 beat lebih tegas, tipis dan
   fade di ujung jauh biar tidak bikin pusing), rel logam samping berstud,
   nut di ujung atas, garis pukul di receptor, inlay mother-of-pearl diam.
+
 - **⚡ WebGPU FX**: api, partikel, glow, shockwave, dan sparkle digambar
   GPU (instanced quads + shader WGSL, blending additive) di layer
   transparan di atas game, resolusi HD mengikuti skala render canvas
@@ -186,4 +179,39 @@ koreksinya tidak dobel; mapping stick tidak berubah.
 
 ## Level
 
-Easy / Medium / Hard / Expert ala Guitar Hero 2: kecepatan scroll (2,80 / 1,95 / 1,15 / 0,90 detik tempuh note), kerapatan note, dan lebar jendela timing naik bertahap — Hard jauh lebih kencang dari Medium, Expert paling kencang dan rapat (serta section chart file yang dipilih). Kepadatan Santai/Normal/Brutal terpisah dari level.
+Easy / Medium / Hard / Expert ala Guitar Hero 2: kecepatan scroll (2,80 / 1,95 / 1,15 / 0,90 detik tempuh note), kerapatan note, dan lebar jendela timing naik bertahap — Hard jauh lebih kencang dari Medium, Expert paling kencang dan rapat
+(serta section chart file yang dipilih). Kepadatan Santai/Normal/Brutal
+terpisah dari level.
+
+## Chart Enchor (enchor.us)
+
+Kotak **CHART ENCHOR** di menu: ketik nama lagu/artis, klik satu hasil,
+backend lokal mengunduh paket `.sng` chart itu saja dari Enchor,
+membongkarnya (file `.chart`/`.mid` + audio pasangannya), dan langsung
+main tanpa import manual. Audio pasangan dari paket yang sama dipakai
+supaya sinkron persis dengan chart-nya; audio YouTube tidak dipakai
+untuk chart Enchor karena beda potongan/awal lagu bisa menggeser sinkron.
+
+- Pencarian lewat API publik resmi `POST https://api.enchor.us/v1/search`,
+  unduhan `https://files.enchor.us/<md5>.sng` (atau `_novideo.sng`).
+  Hanya chart yang diklik yang diunduh, tidak ada unduhan massal katalog.
+- Paket multitrack (song.ogg + guitar.ogg + drums.ogg, dst.) digabung
+  otomatis pakai ffmpeg jadi satu file. Tanpa ffmpeg, error-nya jelas.
+- Hasil unduhan disimpan di `.cache/enchor/<md5>/` (masuk `.gitignore`,
+  tidak ikut ter-commit dan tidak dibundle ke zip script). Chart yang
+  sudah pernah diunduh tampil di daftar cache menu dan bisa dimainkan
+  offline tanpa download ulang.
+- Garis fret mengikuti tempo SyncTrack chart tersebut.
+
+### Otomatis dari link YouTube
+
+Tempel link YouTube dan tekan **AMBIL & MAIN**: backend membaca judul
+video, membersihkannya jadi artis + judul (tag seperti `[Lyrics on
+screen]`/`[Full HD]` dibuang), lalu mencari chart Enchor yang artis
+dan judulnya sama persis sesudah normalisasi. Ketemu: chart + audio
+pasangan Enchor diunduh ke cache dan langsung dimainkan, status
+menampilkan "Mode chart Enchor". Tidak ketemu: jatuh ke auto-chart
+dari audio YouTube, status menampilkan "Mode auto-chart YouTube"
+beserta alasannya. Beda versi (live/remix/cover/akustik/dll.) tidak
+pernah dipakai diam-diam: UI menampilkan pilihan chart Enchor versi
+itu atau auto-chart YouTube.

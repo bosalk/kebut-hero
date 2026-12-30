@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { handleEnchorApi, findEnchorChartForTitle } from "./enchor-backend.mjs";
 
 const rootDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const CACHE_DIR = process.env.KEBUT_CACHE_DIR
@@ -206,6 +207,62 @@ export async function fetchYouTubeAudio(rawUrl) {
   }
 }
 
+// Judul + durasi video tanpa mengunduh audio: cache meta, oEmbed
+// (judul saja), yt-dlp cadangan (judul + durasi buat pencocokan chart).
+export async function fetchYouTubeMeta(videoId) {
+  const metaPath = path.join(CACHE_DIR, `${videoId}.json`);
+  let cachedMeta = null;
+  try { cachedMeta = JSON.parse(fs.readFileSync(metaPath, "utf8")); } catch { /* belum ada */ }
+  if (cachedMeta?.title && cachedMeta.title !== videoId && cachedMeta.duration) {
+    return { title: cachedMeta.title, duration: cachedMeta.duration };
+  }
+  let title = cachedMeta?.title && cachedMeta.title !== videoId ? cachedMeta.title : null;
+  if (!title) {
+    try {
+      const res = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+      );
+      if (res.ok) { const data = await res.json(); if (data?.title) title = data.title; }
+    } catch { /* lanjut ke yt-dlp */ }
+  }
+  let duration = cachedMeta?.duration || 0;
+  const tools = await checkTools();
+  if (tools.ytDlp) {
+    const r = await run(YTDLP, ["--no-playlist", "--print", "%(title)s\t%(duration)s",
+      `https://www.youtube.com/watch?v=${videoId}`], { timeoutMs: 60000 });
+    const line = (r.out || "").trim().split("\n")[0] || "";
+    const [t, d] = line.split("\t");
+    if (r.ok && t) title = title || t;
+    if (r.ok && Number(d) > 0) duration = Number(d);
+  }
+  return { title, duration };
+}
+
+export async function fetchYouTubeTitle(videoId) {
+  const metaPath = path.join(CACHE_DIR, `${videoId}.json`);
+  try {
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    if (meta.title && meta.title !== videoId) return meta.title;
+  } catch { /* belum ada cache */ }
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.title) return data.title;
+    }
+  } catch { /* lanjut ke yt-dlp */ }
+  const tools = await checkTools();
+  if (tools.ytDlp) {
+    const r = await run(YTDLP, ["--no-playlist", "--print", "%(title)s",
+      `https://www.youtube.com/watch?v=${videoId}`], { timeoutMs: 60000 });
+    const title = (r.out || "").trim().split("\n")[0];
+    if (r.ok && title) return title;
+  }
+  return null;
+}
+
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -229,10 +286,71 @@ function readBody(req) {
 export async function handleApi(req, res) {
   const url = new URL(req.url || "/", "http://localhost");
   if (!url.pathname.startsWith("/api/")) return false;
+  if (await handleEnchorApi(req, res, url)) return true;
 
   if (url.pathname === "/api/health" && req.method === "GET") {
     const tools = await checkTools();
     sendJson(res, 200, { ok: true, ...tools, installHint: INSTALL_HINT });
+    return true;
+  }
+
+  if (url.pathname === "/api/youtube/auto" && req.method === "POST") {
+    // Tempel link YouTube -> judul -> cari chart Enchor yang cocok persis.
+    // Cocok: chart+audio Enchor. Ambigu (beda versi): pilihan di UI.
+    // Tidak cocok / Enchor tidak terjangkau: auto-chart audio YouTube.
+    try {
+      const body = JSON.parse(await readBody(req) || "{}");
+      const parsed = parseYouTubeUrl(body.url);
+      if (!parsed) {
+        sendJson(res, 400, { ok: false, error: "Link YouTube tidak dikenali." });
+        return true;
+      }
+      const meta = await fetchYouTubeMeta(parsed.videoId);
+      const title = meta.title;
+      let match = null, enchorError = null;
+      if (title) {
+        try {
+          match = await findEnchorChartForTitle(title, meta.duration ? meta.duration * 1000 : null);
+        } catch (e) { enchorError = e.message; }
+      }
+      if (match?.status === "match") {
+        // Chart TIDAK diunduh di sini: unduhan/cache terjadi sekali saat
+        // PLAY diklik, memakai audio dari paket chart Enchor (bukan
+        // audio video), kunci cache md5 yang sama dengan jalur manual.
+        console.log(`[kebut-hero] YouTube cocok chart Enchor ${match.chart.md5} ` +
+          `(${match.chart.artist} - ${match.chart.name} [${match.chart.charter}]), ` +
+          `durasi chart ${match.chart.songLengthMs} ms, video ${meta.duration * 1000} ms, ` +
+          `selisih ${match.durationDiffMs ?? "?"} ms, cached=${!!match.chart.cached}.`);
+        sendJson(res, 200, {
+          ok: true, mode: "enchor", videoTitle: title,
+          artist: match.artist, songTitle: match.title, entry: match.chart,
+          durationDiffMs: match.durationDiffMs,
+        });
+        return true;
+      }
+      if (match?.status === "ambiguous") {
+        sendJson(res, 200, {
+          ok: true, mode: "ambiguous", videoTitle: title,
+          artist: match.artist, songTitle: match.title,
+          reason: match.reason, candidates: match.candidates,
+        });
+        return true;
+      }
+      const result = await fetchYouTubeAudio(body.url);
+      sendJson(res, 200, {
+        ok: true, mode: "autochart", videoId: result.videoId,
+        title: result.title, duration: result.duration, cached: result.cached,
+        audioUrl: `/api/audio/${result.videoId}.mp3`,
+        reason: enchorError
+          ? `Enchor tidak terjangkau (${enchorError})`
+          : (match?.reason || "Judul video tidak terbaca."),
+      });
+    } catch (e) {
+      sendJson(res, e.status || 500, {
+        ok: false, error: e.message || "Backend gagal.",
+        missing: e.missing || undefined,
+      });
+    }
     return true;
   }
 
