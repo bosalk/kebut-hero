@@ -1,148 +1,61 @@
-// Bikin personel band "hidup": cel shading + outline, muka yang berkedip,
-// angguk ikut beat, gitar dan stik drum yang nempel ke tangan.
 import * as THREE from "three";
-
-const ramp = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
-ramp.needsUpdate = true;
-
-export const toon = (p: THREE.MeshToonMaterialParameters) => new THREE.MeshToonMaterial({ ...p, gradientMap: ramp });
-
-const ink = new THREE.MeshBasicMaterial({ color: 0x0c0714, side: THREE.BackSide });
-// Digeser di ruang layar supaya tebalnya tidak tergantung skala/quantization mesh.
-ink.onBeforeCompile = (s) => {
-  s.vertexShader = s.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
-    vec2 n2 = (projectionMatrix * vec4(normalMatrix * normal, 0.0)).xy;
-    gl_Position.xy += n2 / max(length(n2), 1e-4) * 0.0035 * gl_Position.w;`);
-};
-
-type Look = { skin: number; shirt: number; pants: number; shoes: number; hair: number; style: string };
-
-function part(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mat);
-  m.add(new THREE.Mesh(geo, ink));
-  return m;
-}
-const ball = (r: number, mat: THREE.Material) => part(new THREE.SphereGeometry(r, 24, 18), mat);
-
-function faceTexture(skin: number, mouth: number, blink: boolean): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 512; c.height = 256;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#" + skin.toString(16).padStart(6, "0");
-  g.fillRect(0, 0, 512, 256);
-  const oval = (x: number, y: number, rx: number, ry: number, color: string) => {
-    g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
-  };
-  g.strokeStyle = "#1a0d10"; g.lineWidth = 6; g.lineCap = "round";
-  for (const d of [-1, 1]) {
-    const x = 128 + d * 27; // u = 0.25 pada SphereGeometry = arah depan (+z)
-    if (blink) { g.beginPath(); g.moveTo(x - 13, 132); g.lineTo(x + 13, 132); g.stroke(); }
-    else { oval(x, 132, 14, 18, "#fff"); oval(x, 135, 8, 11, "#1a0d10"); oval(x + 3, 130, 3, 3, "#fff"); }
-    g.beginPath(); g.moveTo(x - d * 14, 110); g.lineTo(x + d * 15, 102); g.stroke();
-    oval(128 + d * 44, 160, 11, 7, "rgba(220,70,70,0.35)");
-  }
-  if (mouth > 0) { oval(128, 173, 15, 6 + mouth * 14, "#4a1018"); oval(128, 177 + mouth * 9, 8, 4, "#e8606a"); }
-  else { g.beginPath(); g.arc(128, 160, 20, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke(); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function makeHead(look: Look): { head: THREE.Group; skull: THREE.MeshToonMaterial } {
-  const head = new THREE.Group();
-  const skull = toon({ color: 0xffffff });
-  head.add(ball(0.2, skull));
-  const mat = toon({ color: look.hair });
-  const add = (geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
-    const m = part(geo, mat); m.position.set(x, y, z); head.add(m); return m;
-  };
-  if (look.style === "afro") add(new THREE.SphereGeometry(0.25, 24, 18), 0, 0.09, -0.08);
-  else add(new THREE.SphereGeometry(0.212, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.36), 0, 0.005, -0.012).rotation.x = -0.25;
-  if (look.style === "long") add(new THREE.CapsuleGeometry(0.15, 0.2, 6, 16), 0, -0.08, -0.11).scale.z = 0.6;
-  if (look.style === "cap") add(new THREE.BoxGeometry(0.22, 0.03, 0.15), 0, 0.13, 0.2);
-  if (look.style === "mohawk" || look.style === "spiky") {
-    for (let i = -2; i <= 2; i++) {
-      const spiky = look.style === "spiky";
-      add(new THREE.ConeGeometry(0.055, 0.17, 10), spiky ? i * 0.065 : 0, 0.23 - Math.abs(i) * 0.02,
-        spiky ? 0 : i * 0.065).rotation.set(spiky ? 0 : i * 0.3, 0, spiky ? -i * 0.3 : 0);
-    }
-  }
-  return { head, skull };
-}
-
 export class Performer {
   private bones: Array<{ bone: THREE.Object3D; base: THREE.Quaternion; amp: number }> = [];
-  private limbs: Array<{ mesh: THREE.Mesh; a: THREE.Object3D; b: THREE.Object3D }> = [];
-  private joints: Array<{ mesh: THREE.Mesh; at: THREE.Object3D }> = [];
-  private headBone: THREE.Object3D | undefined;
-  private head: THREE.Group;
-  private skull: THREE.MeshToonMaterial;
-  private faces: THREE.CanvasTexture[];
-  private rest = new THREE.Quaternion();
+  private strap?: Strap;
+  private mic?: THREE.Object3D;
+  private mouth?: THREE.Object3D;
+  private voice?: { value: number };
+  private locks?: THREE.Object3D;
+  private locksBase = new THREE.Quaternion();
   private guitar: THREE.Object3D | undefined;
   private sticks: Array<{ stick: THREE.Mesh; hand: THREE.Object3D; arm: THREE.Object3D }> = [];
   private hands: THREE.Object3D[] = [];
   private q = new THREE.Quaternion();
 
-  constructor(private wrap: THREE.Group, model: THREE.Object3D, private role: string, private seed: number, look: Look) {
+  constructor(
+    private wrap: THREE.Group,
+    model: THREE.Object3D,
+    role: string,
+    private seed: number,
+  ) {
     const find = (re: RegExp) => {
       let hit: THREE.Object3D | undefined;
-      model.traverse((o) => { if (!hit && (o as THREE.Bone).isBone && re.test(o.name)) hit = o; });
+      model.traverse((o) => {
+        if (!hit && (o as THREE.Bone).isBone && re.test(o.name)) hit = o;
+      });
       return hit;
     };
     wrap.updateWorldMatrix(true, true);
     const head = find(/Head$/);
-    // Model bertekstur (mis. karakter Mixamo "with skin") dipakai apa adanya.
-    let real = false;
-    model.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m?.map) real = true;
-    });
-    if (!real) model.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = false; });
-    this.headBone = head;
-    if (head) this.rest.copy(this.relative(head)).invert();
-    ({ head: this.head, skull: this.skull } = makeHead(look));
-    if (!real) wrap.add(this.head);
-    // mulut 0 = senyum, lalu dua bukaan; indeks terakhir = merem
-    this.faces = [faceTexture(look.skin, 0, false), faceTexture(look.skin, 0.3, false),
-      faceTexture(look.skin, 1, false), faceTexture(look.skin, 0, true)];
-    const skin = toon({ color: look.skin }), shirt = toon({ color: look.shirt });
-    const pants = toon({ color: look.pants }), shoes = toon({ color: look.shoes });
-    const limb = (from: string, to: string, ra: number, rb: number, mat: THREE.Material) => {
-      if (real) return;
-      const a = find(new RegExp(from + "$")), b = find(new RegExp(to + "$"));
-      if (!a || !b) return;
-      const mesh = part(new THREE.CylinderGeometry(rb, ra, 1, 18, 1, true), mat);
-      wrap.add(mesh);
-      this.limbs.push({ mesh, a, b });
-      for (const [at, r] of [[a, ra], [b, rb]] as const) {
-        const j = ball(r, mat); wrap.add(j); this.joints.push({ mesh: j, at });
-      }
-    };
-    limb("Hips", "Spine2", 0.14, 0.17, shirt);
-    limb("Neck", "Head", 0.05, 0.05, skin);
-    for (const d of ["Left", "Right"]) {
-      limb("Spine2", d + "Arm", 0.12, 0.085, shirt);
-      limb(d + "Arm", d + "ForeArm", 0.085, 0.065, shirt);
-      limb(d + "ForeArm", d + "Hand", 0.062, 0.048, skin);
-      limb("Hips", d + "UpLeg", 0.13, 0.1, pants);
-      limb(d + "UpLeg", d + "Leg", 0.1, 0.08, pants);
-      limb(d + "Leg", d + "Foot", 0.08, 0.065, pants);
-      limb(d + "Foot", d + "ToeBase", 0.085, 0.075, shoes);
-      const hand = find(new RegExp(d + "Hand$"));
-      if (hand && !real) { const m = ball(0.072, skin); wrap.add(m); this.joints.push({ mesh: m, at: hand }); }
-    }
+    this.mouth = wrap.getObjectByName("mouthTarget");
+    this.voice = model.getObjectByName("Performer")?.userData.voice;
+    this.mic = wrap.getObjectByName("handMic");
+    this.locks = wrap.getObjectByName("locks");
+    if (this.locks) this.locksBase.copy(this.locks.quaternion);
     const bang = role === "guitar" || role === "drums" ? 0.22 : 0.13;
-    for (const [bone, amp] of [[head, bang], [find(/Spine1$/), 0.1], [find(/Spine$/), 0.06]] as const) {
+    for (const [bone, amp] of [
+      [head, bang],
+      [find(/Spine1$/), 0.1],
+      [find(/Spine$/), 0.06],
+    ] as const) {
       if (bone) this.bones.push({ bone, base: bone.quaternion.clone(), amp });
     }
-    const right = find(/RightHand$/), left = find(/LeftHand$/);
-    if (right && left) this.hands = [right, left];
+    const right = find(/RightHand$/),
+      left = find(/LeftHand$/);
+    if (right && left) {
+      this.hands = [right, left];
+      for (const hand of this.hands)
+        for (const bone of [hand, hand.parent!, hand.parent!.parent!])
+          this.bones.push({ bone, base: bone.quaternion.clone(), amp: 0 });
+    }
     if (role === "guitar") this.guitar = wrap.getObjectByName("guitar");
+    const shoulder = find(/LeftArm$/);
+    if (this.guitar && shoulder) this.strap = new Strap(wrap, shoulder, this.guitar);
     if (role === "drums") {
-      const wood = toon({ color: 0xf1d9a7 });
+      const wood = new THREE.MeshStandardMaterial({ color: 0xf1d9a7 });
       for (const side of ["Right", "Left"]) {
-        const hand = find(new RegExp(`${side}Hand$`)), arm = find(new RegExp(`${side}ForeArm$`));
+        const hand = find(new RegExp(`${side}Hand$`)),
+          arm = find(new RegExp(`${side}ForeArm$`));
         if (!hand || !arm) continue;
         const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.014, 0.34, 8), wood);
         wrap.add(stick);
@@ -151,57 +64,96 @@ export class Performer {
     }
   }
 
-  private relative(o: THREE.Object3D): THREE.Quaternion {
-    return this.wrap.getWorldQuaternion(new THREE.Quaternion()).invert()
-      .multiply(o.getWorldQuaternion(new THREE.Quaternion()));
-  }
-
   // Dipanggil sebelum mixer.update: buang offset frame lalu.
   restore(): void {
     for (const b of this.bones) b.bone.quaternion.copy(b.base);
   }
 
   // Dipanggil sesudah mixer.update.
-  update(now: number, phase: number, energy: number, still: boolean): void {
+  update(now: number, phase: number, energy: number, still: boolean, playing: boolean): void {
     // Cosinus, bukan lompatan tiap beat, supaya geraknya mulus.
     const hit = still ? 0 : 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
-    const sway = still ? 0 : Math.sin(now / 620 + this.seed * 2);
+    const phrase = 0.5 + 0.5 * Math.sin(now / 1750 + this.seed);
+    const sway = still ? 0 : Math.sin(now / (playing ? 620 : 1160) + this.seed * 2);
+    const nod = playing
+      ? (hit * 1.35 - 0.28) * energy * (0.7 + phrase * 0.7)
+      : 0.14 * Math.sin(now / 780 + this.seed);
     for (const b of this.bones) {
       b.base.copy(b.bone.quaternion);
-      this.q.setFromEuler(new THREE.Euler(hit * b.amp * energy, sway * 0.09, sway * b.amp * 0.6));
+      if (!b.amp) continue;
+      this.q.setFromEuler(new THREE.Euler(nod * b.amp, sway * (playing ? 0.09 : 0.13), sway * b.amp * 0.6));
       b.bone.quaternion.multiply(this.q);
     }
     this.wrap.updateWorldMatrix(true, true);
     const local = (o: THREE.Object3D) => this.wrap.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
-    for (const j of this.joints) j.mesh.position.copy(local(j.at));
-    for (const l of this.limbs) {
-      const a = local(l.a), d = local(l.b).sub(a), len = d.length();
-      l.mesh.position.copy(a).addScaledVector(d, 0.5);
-      l.mesh.scale.y = len;
-      l.mesh.quaternion.setFromUnitVectors(Y, d.normalize());
+    const tau = Math.PI * 2;
+    const roll = still ? 0 : playing ? Math.sin(phase * tau) : 0.22 * Math.sin(now / 880);
+    const lift = still ? 0 : Math.sin(now * 0.0023 + this.seed);
+    if (this.locks)
+      this.locks.quaternion.copy(this.locksBase).multiply(this.q.setFromAxisAngle(Y, 0.078 * roll * energy));
+    // Small arm corrections in world space. Restore the mocap pose before the next frame.
+    const reach = (hand: THREE.Object3D, target: THREE.Vector3) => {
+      const goal = this.wrap.localToWorld(target.clone());
+      for (let pass = 0; pass < 3; pass++)
+        for (const joint of [hand.parent!, hand.parent!.parent!]) {
+          const origin = joint.getWorldPosition(new THREE.Vector3());
+          const from = hand.getWorldPosition(new THREE.Vector3()).sub(origin).normalize();
+          const to = goal.clone().sub(origin).normalize();
+          const rot = joint.getWorldQuaternion(new THREE.Quaternion());
+          const delta = this.q.setFromUnitVectors(from, to);
+          joint.quaternion.multiply(rot.clone().invert().multiply(delta).multiply(rot));
+          joint.updateWorldMatrix(true, false);
+        }
+    };
+    for (const [i, h] of this.hands.entries()) {
+      const pos = local(h);
+      if (this.seed === 3) {
+        pos.x = THREE.MathUtils.clamp(pos.x + 0.034 * lift, -0.43, 0.43);
+        pos.y = -0.082 + 0.021 * (i ? roll : -roll);
+        pos.z = 0.355 + 0.014 * lift;
+        reach(h, pos);
+      } else if (this.guitar) {
+        const bass = this.seed === 4;
+        if (i === 0) {
+          pos.y += (bass ? 0.009 : 0.034) * roll;
+          h.rotateX((bass ? 0.13 : 0.23) * roll);
+        } else {
+          pos.addScaledVector(pos.clone().sub(local(this.hands[0]!)).normalize(), 0.067 * lift);
+        }
+        reach(h, pos);
+      }
     }
-    if (this.headBone) {
-      this.head.quaternion.copy(this.relative(this.headBone)).multiply(this.rest);
-      this.head.position.copy(local(this.headBone))
-        .add(new THREE.Vector3(0, 0.14, 0.01).applyQuaternion(this.head.quaternion));
-    }
-    const blink = (now / 1000 + this.seed * 1.3) % 3.4 < 0.13;
-    const sing = this.role === "mic" && !still && Math.sin(now / 130) * Math.sin(now / 370) > 0;
-    const face = this.faces[blink ? 3 : sing ? 2 : this.role === "mic" ? 1 : 0]!;
-    if (this.skull.map !== face) {
-      const first = !this.skull.map;
-      this.skull.map = face;
-      if (first) this.skull.needsUpdate = true;
+    if (this.mic && this.mouth && this.hands.length) {
+      const h = this.hands[0]!;
+      const face = local(this.mouth);
+      if (this.voice)
+        this.voice.value =
+          still || !playing ? 0 : 0.16 + 0.84 * Math.abs(Math.sin(now * 0.011) * Math.cos(now * 0.005));
+      reach(h, face.clone().add(new THREE.Vector3(-0.069, -0.124, 0.078)));
+      const wrist = local(h),
+        dir = face.clone().sub(wrist).normalize();
+      this.mic.position.copy(wrist).addScaledVector(dir, 0.036);
+      this.mic.quaternion.setFromUnitVectors(Y, dir);
     }
     if (this.guitar && this.hands.length === 2) {
-      const r = local(this.hands[0]!), x = local(this.hands[1]!).sub(r).normalize();
+      const r = local(this.hands[0]!),
+        x = local(this.hands[1]!).sub(r).normalize();
       const z = new THREE.Vector3(0, 0, 1).addScaledVector(x, -x.z).normalize();
       const y = new THREE.Vector3().crossVectors(z, x);
       this.guitar.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-      this.guitar.position.copy(r).addScaledVector(x, 0.04).addScaledVector(z, -0.02);
+      this.guitar.position.copy(r).addScaledVector(x, 0.04).addScaledVector(z, -0.038);
+      this.strap?.update(this.wrap);
     }
-    for (const s of this.sticks) {
-      const p = local(s.hand), dir = p.clone().sub(local(s.arm)).normalize();
+    for (const [i, s] of this.sticks.entries()) {
+      const p = local(s.hand),
+        dir = p.clone().sub(local(s.arm)).normalize();
+      const accent = still || !playing ? 0 : Math.pow(0.5 + 0.5 * Math.cos(tau * phase + i * Math.PI), 3);
+      const target = new THREE.Vector3(i ? 0.2 : -0.2, -0.012, 0.45);
+      target.y += 0.31 * (1 - accent);
+      const goal = target.clone().add(new THREE.Vector3(i ? 0.056 : -0.056, 0.096, -0.277));
+      reach(s.hand, p.lerp(goal, 0.79 * accent));
+      p.copy(local(s.hand));
+      dir.lerp(target.sub(p).normalize(), 0.92).normalize();
       s.stick.position.copy(p).addScaledVector(dir, 0.15);
       s.stick.quaternion.setFromUnitVectors(Y, dir);
     }
@@ -209,3 +161,41 @@ export class Performer {
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
+// A flexible strap runs over the shoulder to both strap buttons.
+class Strap {
+  private strip = new THREE.PlaneGeometry(1, 1, 1, 24);
+  constructor(
+    parent: THREE.Group,
+    private shoulder: THREE.Object3D,
+    private guitar: THREE.Object3D,
+  ) {
+    const mesh = new THREE.Mesh(
+      this.strip,
+      new THREE.MeshStandardMaterial({ color: 0x211621, side: THREE.DoubleSide, roughness: 0.48 }),
+    );
+    mesh.frustumCulled = false;
+    parent.add(mesh);
+  }
+  update(wrap: THREE.Group) {
+    const joint = wrap.worldToLocal(this.shoulder.getWorldPosition(new THREE.Vector3()));
+    this.guitar.updateMatrix();
+    const V = THREE.Vector3;
+    const curve = new THREE.CatmullRomCurve3([
+      new V(0.12, 0.075, 0.01).applyMatrix4(this.guitar.matrix),
+      joint.clone().add(new V(-0.014, 0.03, 0.138)),
+      joint.clone().add(new V(-0.017, 0.112, 0.013)),
+      joint.clone().add(new V(-0.076, 0.02, -0.141)),
+      joint.clone().add(new V(-0.355, -0.24, -0.11)),
+      new V(-0.196, 0.074, 0.015).applyMatrix4(this.guitar.matrix),
+    ]);
+    const attr = this.strip.getAttribute("position");
+    const v = new V();
+    for (let i = 0; i <= 24; i++) {
+      curve.getPoint(i / 24, v);
+      attr.setXYZ(i * 2, v.x - 0.028, v.y, v.z);
+      attr.setXYZ(i * 2 + 1, v.x + 0.028, v.y, v.z);
+    }
+    attr.needsUpdate = true;
+    this.strip.computeVertexNormals();
+  }
+}

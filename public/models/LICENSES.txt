@@ -14,3 +14,16 @@ guitarist-character.glb
 - Di game ini model di-auto-rig prosedural saat runtime
   (tulang pinggul-spine-kepala) supaya bisa headbang/strum;
   file GLB-nya sendiri tidak diubah.
+
+Model panggung tour-*.glb
+Mesh dan tekstur sumber dari Mint (CC0 1.0), disesuaikan untuk panggung.
+Kerangka dan klip animasi berasal dari GLB dalam proyek Kebut Hero.
+Ketentuan CC0 hanya berlaku untuk aset sumber Mint.
+- tour-lead: T-Pose Female Character + guitar-playing
+- tour-bass: T-Pose Male Character + guitar-playing
+- tour-keys: T-Pose Female Character + piano-playing
+- tour-drummer: T-Pose Male Character + playing-drums
+- tour-singer: Punk Rocker + singing
+https://mint.gg/free-3d-models/punk-rocker
+https://mint.gg/free-3d-models/t-pose-male-character
+https://mint.gg/free-3d-models/t-pose-female-character
