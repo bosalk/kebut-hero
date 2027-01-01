@@ -329,6 +329,9 @@ export class Highway3D {
     }
     this.railGlowMats = [];
     const bounds = (p: number) => this.boundsOf(geom, p);
+    // Papan diteruskan sampai lewat tepi bawah layar, tanpa celah.
+    let pMax = 1.04;
+    while (pMax < 2 && bounds(pMax).y < this.H + 24) pMax += 0.02;
     const toWorld = (x: number, y: number) => this.toWorld(x, y, 0);
 
     // Permukaan papan: trapezoid bersegmen, shader fade 20% ujung atas.
@@ -338,7 +341,7 @@ export class Highway3D {
     const aX: number[] = [];
     const idx: number[] = [];
     for (let i = 0; i <= segments; i++) {
-      const p = (i / segments) * 1.04;
+      const p = (i / segments) * pMax;
       const b = bounds(p);
       for (const [sx, fx] of [[b.left, 0], [b.right, 1]] as const) {
         const v = this.toWorld(sx, b.y, -4);
@@ -438,7 +441,7 @@ export class Highway3D {
     // Side rails: silinder metalik putih glowing di kedua tepi.
     for (const side of [-1, 1]) {
       const top = bounds(0);
-      const bot = bounds(1.04);
+      const bot = bounds(pMax);
       const a = this.toWorld(side < 0 ? top.left : top.right, top.y, 2);
       const b = this.toWorld(side < 0 ? bot.left : bot.right, bot.y, 2);
       const len = a.distanceTo(b);

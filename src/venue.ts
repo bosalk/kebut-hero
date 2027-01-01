@@ -202,11 +202,11 @@ export function infrastructure(stage: T.Group, metal: T.Material) {
     }
     for (let i = 0; i < 5; i++) {
       const x = sign * (0.67 + i * 0.6),
-        color = [0xff3020, 0xac32ff, 0x218aff, 0xfa3222, 0xff7a10][i]!;
+        color = [0xff9951,0x639cd7,0xffbb72,0xff9551,0x88b7f6][i]!;
       const fixture = new T.Group();
       stage.add(fixture);
       fixture.position.set(x, -0.61, -2.11);
-      flare(fixture, color, 1.85, 2.45, 0.88);
+      flare(fixture, color, 1.32, 1.62, 0.58);
       flare(fixture, color, 0.97, 0.16, 1);
       const beam = new T.Mesh(
         new T.PlaneGeometry(0.99, 3.4),
@@ -215,7 +215,7 @@ export function infrastructure(stage: T.Group, metal: T.Material) {
           color,
           depthWrite: false,
           transparent: true,
-          opacity: 0.67,
+          opacity: 0.16,
           blending: T.AdditiveBlending,
         }),
       );
@@ -236,3 +236,4 @@ export function infrastructure(stage: T.Group, metal: T.Material) {
     new T.Mesh(mergeGeometries(rubber), new T.MeshStandardMaterial({ color: 0x09070d })),
   );
 }
+

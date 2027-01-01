@@ -6320,17 +6320,57 @@ function frame(now: number): void {
   }
   pausedFrameDrawn = phase === "paused";
   updateGameplay();
+  const performanceTime=songTime()-syncOffsetMs/1000;
+  const performanceBeat=beatPhaseAt(performanceTime);
+  const chartIndex=Math.max(0,noteLowerBound(performanceTime+.035)-1);
+  const performanceNote=notes[chartIndex];
+  const since=performanceNote?performanceTime-noteTime(performanceNote):1;
+
+  const demo=lastSource==="demo";
+  const beat=Math.floor(performanceBeat);
+  const bar=Math.floor((beat-4)/4);
+  const inSong=bar>=0&&bar<BARS;
+  const root=CHORD_ROOTS[((bar%12)+12)%12]!;
+  const bassPulse=1-Math.min(1,(performanceBeat-beat)*5);
+  const end=4+BARS*4;
+  const rhythmStroke=inSong?Math.sin(2*Math.PI*performanceBeat):
+    performanceBeat>=end&&performanceBeat<end+.25?Math.sin((performanceBeat-end)*4*Math.PI):0;
+  // Overlap smooth envelopes so that quick chart changes never snap the torso.
+  let gesture=0, weight=1;
+  if(!demo) for(let i=noteLowerBound(performanceTime-.95); i<notes.length; i++){
+    const n=notes[i]!;
+    const age=performanceTime-noteTime(n);
+    if(age<-.55) break;
+    const w=Math.sin(Math.PI*(age+.55)/1.5)**2;
+    gesture+=w*(1-n.lane*.5);
+    weight+=w;
+  }
+  gesture=1.22*gesture/weight;
+  const bassLane = (n:number) => [0,2,3,4][n&3]!*.72+
+    (CHORD_ROOTS[((Math.floor((n-4)/4)%12)+12)%12]!>100?1:0);
+  const prep = Math.max(0,(performanceBeat-beat-.62)/.38);
+  const handLane = bassLane(beat)+(bassLane(beat+1)-bassLane(beat))*prep*prep*(3-2*prep);
   band3d.render({
+    star: starActive,
+    solo: performanceTime >= soloStart && performanceTime < soloEnd,
+    performanceTime,
+    demo,
+    intensity:demo?(!inSong?.22:bar<4?.55:bar>=BARS-4?1:.85):(performanceTime>=soloStart&&performanceTime<soloEnd?1:.72),
+    guitarCue: demo
+      ? {lane:root<90?3:root<120?1:2,stroke:rhythmStroke,alternate:false}
+      : {gesture,lane:performanceNote?.lane??2,stroke:since<.101&&since>=-.036?(1-Math.abs(since-.019)/.102)*(chartIndex%2?1:-1):0,alternate:false},
+    bassCue:{lane:demo?handLane:1+beat%4*.62,stroke:demo&&!inSong?0:bassPulse,alternate:beat%2===0},
     now,
-    bpm: null,
+    bpm: demo?60/BEAT:null,
     beatPhase: phase === "playing" || phase === "paused" || phase === "countdown"
-      ? beatPhaseAt(songTime() - syncOffsetMs / 1000) : now / 620,
+      ? performanceBeat : now / 620,
     combo,
     missAt: guitaristMissAt,
     playing: phase === "playing",
     paused: phase === "paused" || phase === "countdown",
     visible: phase === "playing" || phase === "countdown" || phase === "paused",
-    reducedMotion,
+    // Panggung tetap hidup walau OS minta reduced motion; matikan lewat ?calm=1.
+    reducedMotion: new URLSearchParams(location.search).has("calm"),
     fxLight: false,
   });
   draw(now);

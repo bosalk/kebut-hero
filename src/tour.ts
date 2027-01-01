@@ -10,7 +10,7 @@ function hair(rig: THREE.SkinnedMesh, idx: number) {
   const verts: number[] = [],
     colors: number[] = [],
     faces: number[] = [];
-  const base = new THREE.Color([0xff7825, 0xd5094d, 0x9cf119, 0x683be3, 0x402233][idx]!);
+  const base = new THREE.Color([0x3c231b, 0x85262a, 0x57662e, 0x43304a, 0x292027][idx]!);
   const V = THREE.Vector3;
   function lock(
     start: THREE.Vector3,
@@ -54,7 +54,7 @@ function hair(rig: THREE.SkinnedMesh, idx: number) {
       lock(
         new V(0, 1, 0.05 + i * 0.028),
         new V(0.02, 1.19, 0.05 + i * 0.036),
-        new V(-0.03, 1.31 - 0.006 * i * i, 0.045 + i * 0.052),
+        new V(-0.03, 1.23 - 0.006 * i * i, 0.045 + i * 0.052),
         0.048,
         1,
       );
@@ -78,7 +78,7 @@ function hair(rig: THREE.SkinnedMesh, idx: number) {
           front && !short ? 1.013 + 0.046 * x + 0.048 * Math.cos(i * 15) : tip,
           z * 0.194 - 0.017,
         ),
-        0.063,
+        0.049,
         0.62 + (i % 5) * 0.18,
       );
     }
@@ -116,7 +116,7 @@ function hair(rig: THREE.SkinnedMesh, idx: number) {
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         side: THREE.DoubleSide,
-        roughness: 0.42,
+        roughness: 0.82,
       }),
     ),
   );
@@ -129,6 +129,11 @@ export function styleArtist(
   hair(artist, idx);
   const mat = artist.material;
   mat.color.set(0xffffff);
+  mat.roughness = 0.88;
+  mat.metalness = 0.17;
+  mat.normalScale.setScalar(0.64);
+  mat.aoMap = mat.metalnessMap;
+  mat.aoMapIntensity = 0.65;
   mat.customProgramCacheKey = () => "tour-" + idx;
   const voice = { value: 0 };
   artist.userData.voice = voice;
@@ -203,7 +208,7 @@ export function styleArtist(
           `
       float edge=1.-abs(dot(normal,normalize(vViewPosition)));
       vec3 rim=mix(vec3(.04,.62,1.),vec3(1.,.095,.025),smoothstep(-.35,.35,normal.x));
-      outgoingLight=pow(max(outgoingLight,vec3(0.)),vec3(1.12))*1.23+rim*pow(edge,3.)*1.65;
+      outgoingLight=pow(max(outgoingLight,vec3(0.)),vec3(1.12))*.96+rim*pow(edge,3.)*.34;
       #include <opaque_fragment>
     `,
         );

@@ -1,6 +1,9 @@
-import { mural, grille, ampFace, infrastructure, flare, shadowMap } from "./venue";
+import type { GuitarCue } from "./guitarHands";
+import { buildHall } from "./hall";
+import { backline } from "./backline";
+import { infrastructure, flare, shadowMap } from "./venue";
 import { styleArtist } from "./tour";
-import { wardrobe } from "./wardrobe";
+import { castLoader } from "./cast";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -11,6 +14,7 @@ import { Audience, type PerformerMesh } from "./audience";
 
 export interface Band3DState {
   now: number;
+  performanceTime: number;
   bpm: number | null;
   beatPhase: number;
   combo: number;
@@ -20,16 +24,23 @@ export interface Band3DState {
   visible: boolean;
   reducedMotion: boolean;
   fxLight: boolean;
+  demo?: boolean;
+  intensity?: number;
+  guitarCue?: GuitarCue;
+  star?: boolean;
+  solo?: boolean;
+  bassCue?: GuitarCue;
 }
 
 interface Member {
   mixer: THREE.AnimationMixer;
   action: THREE.AnimationAction;
+  overlap: THREE.AnimationAction;
   life: Performer;
   phase: number;
 }
 
-// Five pre-skinned tour assets. The stage center stays clear for the highway.
+// Legacy mesh metadata supplies audience variants and stage scale.
 const MEMBERS = [
   {
     file: "tour-drummer.glb",
@@ -49,17 +60,18 @@ const MEMBERS = [
 
 // [posisi kamera x,y,z, titik pandang x,y,z]. Subjek close-up sengaja di
 // samping titik pandang supaya tidak ketutup highway.
+// Gaya GH3: gitaris jadi pusat, sesekali close-up personel lain. Subjek digeser
+// dari titik pandang supaya tidak ketutup highway.
 const SHOTS: Array<[number, number, number, number, number, number]> = [
-  [0, 1.26, 8.22, 0, 0.11, 0], // lebar
-  [-1.98, 0.48, 2.82, -0.44, 0.72, -0.3], // gitaris, dari bawah
-  [-0.2, 1.5, 2.3, -1.6, 0.6, -1.0], // drummer, dari samping
-  [-5.2, 2.6, 5.8, 0, 0, 0], // venue dari kiri atas
-  [1.9, 0.8, 2.5, 0.9, 0.75, -0.8], // vokalis
-  [0, 1.26, 8.22, 0, 0.11, 0],
-  [0.1, 1.5, 2.8, 0.5, 0.55, -0.3], // keyboard
-  [1.0, 0.53, 3.25, 2.02, 0.78, -0.03], // bassis
-  [5.2, 2.6, 5.8, 0, 0, 0], // venue dari kanan atas
+  [0, 1.26, 8.22, 0, 0.11, 0], // 0 seluruh panggung
+  [-1.5, 0.7, 3.2, -0.75, 0.25, -0.35], // 1 gitaris dekat
+  [-2.2, 1.1, 4.2, -0.7, 0.2, -0.4], // 2 gitaris sedang
+  [0.5, 0.8, 3.0, 0.2, 0.45, -0.95], // 3 vokalis
+  [-2.0, 0.0, 2.9, -0.8, 0.4, -0.35], // 4 gitaris dari bawah
+  [2.4, 0.8, 3.6, 2.1, 0.25, 0.15], // 5 bass
+  [-2.4, 1.5, 3.4, -2.0, 0.6, -1.15], // 6 drum
 ];
+const ORDER = [0, 1, 2, 3, 4, 0, 1, 5, 2, 6];
 
 export class Band3D {
   ready = false;
@@ -73,12 +85,13 @@ export class Band3D {
   private bandGroup = new THREE.Group();
   private gear!: ReturnType<typeof makeInstruments>;
   private audience = new Audience();
-  private lamps: Array<{ cone: THREE.Mesh; bulb: THREE.Mesh; phase: number }> = [];
+  private edgeLight = new THREE.DirectionalLight(0xff9759, 2.8);
+  private lamps: Array<{ bulb: THREE.Mesh; phase: number }> = [];
   private fog: THREE.Sprite[] = [];
   private showTime = 0;
+  private shadowTime = -1;
   private lastNow = 0;
-  private beats = 0;
-  private lastPhase = 0;
+
   private cut = 0;
   private shotAge = 0;
   private timeScale = 1;
@@ -112,49 +125,53 @@ export class Band3D {
     this.bandGroup.scale.setScalar(0.88);
     this.scene.add(this.bandGroup);
 
-    const hemi = new THREE.HemisphereLight(0xded9ff, 0x442455, 1.02);
+    const hemi = new THREE.HemisphereLight(0xebd9cf, 0x211c28, 0.67);
     this.scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xffd1ac, 2.1);
+    const key = new THREE.DirectionalLight(0xffdbbb, 1.72);
     key.position.set(2.4, 3.6, 4);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -4.4, right: 4.4, bottom: -2.2, top: 2.8, near: 0.3, far: 12 });
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.normalBias = 0.009;
+    key.shadow.bias = -0.00035;
+    this.scene.fog = new THREE.FogExp2(0x171521, 0.037);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x429aff, 4.7);
+    const rim = new THREE.DirectionalLight(0x80b7ea, 3.5);
     rim.position.set(-3, 1.8, -2);
     this.scene.add(rim);
-    const edge = new THREE.DirectionalLight(0xff304d, 4.5);
+    const edge = this.edgeLight;
     edge.position.set(3, 2, -3);
     this.scene.add(edge);
     for (const side of [-1, 1]) {
-      const spot = new THREE.SpotLight(side < 0 ? 0xff5336 : 0x814cff, 7, 6, 0.57, 0.81, 1.6);
+      const spot = new THREE.SpotLight(side < 0 ? 0xffae70 : 0x82baff, 10, 6, 0.57, 0.81, 1.6);
       spot.position.set(side * 2.75, 2.4, 1.03);
       spot.target.position.set(side * 1.93, -0.58, -0.32);
       this.bandGroup.add(spot, spot.target);
     }
-    this.makeStageSet();
+
     this.resize();
     window.addEventListener("resize", () => this.resize());
     void this.load();
   }
 
-  // Set studio konser dari geometri three.js sendiri (tanpa aset luar):
-  // backdrop gradasi + logo, lantai panggung, truss + 8 lampu warna
-  // bergerak mengikuti tempo, speaker stack kiri/kanan, kabut tipis.
+  // Assemble the venue around the playable stage.
   private makeStageSet(): void {
     const dark = new THREE.MeshStandardMaterial({ color: 0x15111c, roughness: 0.7, metalness: 0.25 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x9b96ab, roughness: 0.4, metalness: 0.8 });
+    buildHall(this.bandGroup);
     infrastructure(this.bandGroup, metal);
-    const tex = mural();
-    const backdrop = new THREE.Mesh(
-      new THREE.PlaneGeometry(12, 4.18),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.92 }),
-    );
-    backdrop.position.set(0, 0.26, -2.6);
-    this.bandGroup.add(backdrop);
+    backline(this.bandGroup);
     // Lantai panggung: papan kayu di atas, muka depan tebal.
     const wc = document.createElement("canvas");
     wc.width = wc.height = 512;
     const w = wc.getContext("2d")!;
     for (let i = 0; i < 16; i++) {
-      w.fillStyle = ["#1f1d2c", "#1a1924", "#24202a"][i % 3]!;
+      w.fillStyle = ["#40352f", "#352c28", "#39312e"][i % 3]!;
       w.fillRect(i * 32, 0, 32, 512);
       w.fillStyle = "#0a0912";
       w.fillRect(i * 32, 0, 2, 512);
@@ -168,8 +185,8 @@ export class Band3D {
       map: wood,
       bumpMap: wood,
       bumpScale: 0.014,
-      roughness: 0.39,
-      metalness: 0.23,
+      roughness: 0.63,
+      metalness: 0.07,
     });
     const sc = document.createElement("canvas");
     sc.width = 512;
@@ -194,28 +211,21 @@ export class Band3D {
     platform.position.set(0, -1.635, -0.95);
     const hall = new THREE.Mesh(
       new THREE.BoxGeometry(17, 9, 17),
-      new THREE.MeshBasicMaterial({ color: 0x140c24, side: THREE.BackSide }),
+      new THREE.MeshBasicMaterial({ color: 0x0b0c10, side: THREE.BackSide }),
     );
     hall.position.set(0, -1.2 + 4.5, 5);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(17, 17),
-      new THREE.MeshStandardMaterial({ color: 0x1b1426, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 0x181719, roughness: 0.9 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, -1.195, 5);
     this.scene.add(hall, ground);
-    [-7, -4.6, 4.6, 7].forEach((x, i) => {
-      const neon = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.12, 3.4),
-        new THREE.MeshBasicMaterial({ color: i % 2 ? 0x37c8ff : 0xff4fa0 }),
-      );
-      neon.position.set(x, 1, -3.4);
-      this.scene.add(neon);
-    });
+    platform.receiveShadow = true;
     this.bandGroup.add(platform);
     const lip = new THREE.Mesh(
       new THREE.BoxGeometry(12, 0.05, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0x873054 }),
+      new THREE.MeshBasicMaterial({ color: 0x332c36 }),
     );
     lip.position.set(0, -0.96, 0.71);
     this.bandGroup.add(lip);
@@ -288,8 +298,8 @@ export class Band3D {
       truss.add(post);
     }
     this.bandGroup.add(truss);
-    // Lampu: kotak + bola menyala + kerucut cahaya transparan.
-    const lampColors = [0xff3254, 0xff611c, 0x573bff, 0xff2441, 0xff911e, 0x8142ff, 0x26beff, 0xff253e];
+    // Rear truss fixtures.
+    const lampColors = [0x94caff, 0xffba78, 0xff9f60, 0xabcfff, 0xabcfff, 0xff9f60, 0xffba78, 0x94caff];
     for (let i = 0; i < 8; i++) {
       const x = -3.85 + i * 1.1;
       const boxLamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.24), dark);
@@ -301,49 +311,22 @@ export class Band3D {
       );
       bulb.position.set(x, 1.54, -1.42);
       this.bandGroup.add(bulb);
-      flare(bulb, lampColors[i]!, 1.26, 1.26, 1).position.z = 0.09;
+      flare(bulb, lampColors[i]!, 0.82, 0.82, 0.69).position.z = 0.09;
       flare(bulb, 0xfff4d6, 0.23, 0.23, 1).position.z = 0.095;
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(0.61, 3.1, 20, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: lampColors[i],
-          transparent: true,
-          opacity: 0.1,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-      cone.position.set(x, 0.05, -1.25);
-      this.bandGroup.add(cone);
-      this.lamps.push({ cone, bulb, phase: i / 8 });
+      this.lamps.push({ bulb, phase: i / 8 });
     }
 
-    const cabMat = new THREE.MeshStandardMaterial({ color: 0x14101a, roughness: 0.76 });
-    const clothFront = new THREE.MeshStandardMaterial({ map: grille, roughness: 0.82 });
-    const knobs = new THREE.MeshStandardMaterial({ map: ampFace });
-    const cabinet = (x: number, y: number, z: number, w: number, h: number, angle: number, amp = false) => {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.45), [
-        cabMat,
-        cabMat,
-        cabMat,
-        cabMat,
-        amp ? knobs : clothFront,
-        cabMat,
-      ]);
-      box.position.set(x, y, z);
-      box.rotation.y = angle;
-      this.bandGroup.add(box);
-      return box;
-    };
     for (const d of [-1, 1]) {
-      for (let i = 0; i < (d === 1 ? 3 : 4); i++)
-        cabinet(d * 4.41, -0.64 + i * 0.64, -0.66, 1.26, 0.64, -d * 0.34);
-      cabinet(d * 4.41, d === 1 ? 1.12 : 1.76, -0.66, 1.18, 0.32, -d * 0.34, true);
-      cabinet(d * 1.21, -0.81, 0.42, 0.67, 0.31, -d * 0.2).rotation.x = -0.42;
-      const x = d === 1 ? 2.36 : -1.8;
-      cabinet(x, -0.67, -1.68, 1.12, 0.58, -d * 0.23);
-      cabinet(x, -0.23, -1.68, 1.04, 0.29, -d * 0.23, true);
+      for (const x of [2.28, 3.77, 4.53]) {
+        const amp = this.gear.model("guitar-amplifier", 0.394, d * x, -0.621, x < 3 ? -1.72 : -0.834);
+        amp.rotation.y = -d * 0.21;
+        this.bandGroup.add(amp);
+        if (x === 3.77) {
+          const stack = amp.clone();
+          stack.position.y += 0.628;
+          this.bandGroup.add(stack);
+        }
+      }
     }
     // Kabut tipis: sprite lembut melayang di lantai panggung.
     const fc = document.createElement("canvas");
@@ -360,7 +343,7 @@ export class Band3D {
         new THREE.SpriteMaterial({
           map: ftex,
           transparent: true,
-          opacity: 0.32,
+          opacity: 0.23,
           depthWrite: false,
         }),
       );
@@ -371,24 +354,34 @@ export class Band3D {
     }
   }
 
+
+  private starColor?: THREE.Color;
+
   private direct(s: Band3DState, dt: number): void {
-    const phase = ((s.beatPhase % 1) + 1) % 1;
     if (!s.playing && !s.paused) {
-      this.beats = 0;
       this.cut = 0;
       this.shotAge = 0;
     } else if (s.playing && !s.paused) {
       this.shotAge += dt;
-      if (phase < this.lastPhase - 0.5 && ++this.beats % 8 === 0) {
-        this.cut++;
+      const shot = Math.floor(Math.max(0, s.beatPhase - (s.demo ? 4 : 0)) / 16);
+      if (this.cut !== shot) {
+        this.cut = shot;
         this.shotAge = 0;
       }
     }
-    this.lastPhase = phase;
-    const [px, py, pz, lx, ly, lz] = SHOTS[s.reducedMotion ? 0 : this.cut % SHOTS.length]!;
-    // Dorongan maju sangat pelan selama satu sorotan, tidak pernah meluncur antar sorotan.
+    let shotIndex = s.reducedMotion ? 0 : ORDER[this.cut % ORDER.length]!;
+    // Saat solo, kamera tinggal di gitaris.
+    if (s.solo && !s.reducedMotion) shotIndex = this.cut % 2 ? 4 : 1;
+    const [px, py, pz, lx, ly, lz] = SHOTS[shotIndex]!;
+    if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const k = s.reducedMotion ? 0 : Math.min(this.shotAge, 6) * 0.008;
     this.camera.position.set(px + (lx - px) * k, py + (ly - py) * k, pz + (lz - pz) * k);
+    // Intro: kamera derek turun dari atas penonton selama 8 beat pertama.
+    if (s.playing && !s.reducedMotion && s.beatPhase < 8) {
+      const intro = 1 - THREE.MathUtils.smootherstep(s.beatPhase, 0, 8);
+      this.camera.position.y += 1.7 * intro;
+      this.camera.position.z += 2.6 * intro;
+    }
     this.camera.lookAt(lx, ly, lz);
   }
 
@@ -408,30 +401,38 @@ export class Band3D {
     const performers = new Map<number, PerformerMesh>();
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
+    try {
+      await this.gear.load(loader);
+    } catch (error) {
+      console.error("Stage assets", error);
+      this.failed = true;
+      return;
+    }
+    this.makeStageSet();
+    const dress = castLoader(loader);
     await Promise.all(
       MEMBERS.map(async (cfg, idx) => {
         try {
-          const gltf = await loader.loadAsync(`/models/${cfg.file}`);
+          const motion = ["playing-drums", "guitar-playing", "singing", "piano-playing", "guitar-playing"][
+            idx
+          ];
+          const [fans, gltf] = await Promise.all([
+            loader.loadAsync("/models/" + cfg.file),
+            loader.loadAsync("/models/" + motion + ".glb"),
+          ]);
+          const crowdSource = fans.scene.getObjectByName("Performer") as PerformerMesh;
+          styleArtist(crowdSource, idx);
+          performers.set(idx, crowdSource);
           const model = gltf.scene;
-          const artist = model.getObjectByName("Performer") as THREE.SkinnedMesh<
-            THREE.BufferGeometry,
-            THREE.MeshStandardMaterial
-          >;
-          const [scale, x, y, z] = artist.userData.placement;
-          model.position.set(x, y, z);
+          const [scale, x, y, z] = crowdSource.userData.placement;
+          model.position.set(x - (idx === 2 ? 0.53 : 0), y, z);
           model.scale.setScalar(scale);
-
+          await dress(model, idx);
           model.traverse((o) => {
-            const mesh = o as THREE.Mesh;
-            if (mesh.isMesh) {
-              mesh.frustumCulled = false;
-            }
+            if (o instanceof THREE.Mesh && o.visible) o.castShadow = true;
           });
           const wrap = new THREE.Group();
           wrap.add(model);
-          styleArtist(artist, idx);
-          performers.set(idx, artist);
-          wardrobe(artist, idx);
           wrap.position.set(cfg.x, cfg.y, cfg.z);
           wrap.rotation.y = cfg.rotY;
           this.addProp(wrap, cfg.prop, cfg.scale, idx === 4);
@@ -444,7 +445,11 @@ export class Band3D {
           action.setLoop(THREE.LoopRepeat, Infinity);
           action.time = clip.duration * ((idx * 0.37) % 1);
           action.play();
-          this.members.push({ mixer, action, life, phase: idx });
+          const overlap = mixer.clipAction(
+            new THREE.AnimationClip(clip.name + "-lead", clip.duration, clip.tracks),
+          );
+          overlap.setEffectiveWeight(0).play();
+          this.members.push({ mixer, action, overlap, life, phase: idx });
           this.loadedCount++;
         } catch (error) {
           console.warn(cfg.file, error);
@@ -461,6 +466,15 @@ export class Band3D {
       )
       .catch((err) => console.error("Crowd load", err));
     this.crowdCount = this.audience.count;
+    // Compile before the first audio event, while the player is choosing a song.
+    if (this.renderer && this.members.length) {
+      try {
+        await this.renderer.compileAsync(this.scene, this.camera);
+        if (!this.ready) this.renderer.render(this.scene, this.camera);
+      } catch (error) {
+        console.warn("Band shader warmup", error);
+      }
+    }
     this.ready = this.members.length > 0;
     this.failed = !this.ready;
     if (this.ready) this.canvas.classList.add("ready");
@@ -468,59 +482,19 @@ export class Band3D {
   }
 
   private addProp(wrap: THREE.Group, prop: string, scale: number, bass: boolean): void {
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1c1626, roughness: 0.5, metalness: 0.3 });
     const y0 = -0.95 * scale;
     if (prop === "guitar") {
       wrap.add(this.gear.guitar(bass));
     } else if (prop === "drums") {
       wrap.add(this.gear.kit(y0));
     } else if (prop === "piano") {
-      const p = new THREE.Group();
-      const bodyP = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 0.42), dark);
-      bodyP.position.set(0, y0 + 0.78, 0.42);
-      const keys = new THREE.Mesh(
-        new THREE.BoxGeometry(1.05, 0.03, 0.2),
-        new THREE.MeshStandardMaterial({ color: 0xf2ead8, roughness: 0.6 }),
-      );
-      keys.position.set(0, y0 + 0.86, 0.5);
-      p.add(bodyP, keys);
-      const blacks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.022, 0.026, 0.124), dark, 25);
-      let n = 0;
-      for (let i = 1; i < 35; i++) {
-        if (i % 7 === 0 || i % 7 === 3) continue;
-        blacks.setMatrixAt(n++, new THREE.Matrix4().makeTranslation(-0.525 + i * 0.03, y0 + 0.886, 0.471));
-      }
-      p.add(blacks);
-      const controls = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(0.018, 0.013, 0.009),
-        new THREE.MeshBasicMaterial({ color: 0x28d5fc }),
-        12,
-      );
-      for (let i = 0; i < 12; i++)
-        controls.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-0.52 + i * 0.033, y0 + 0.79, 0.634));
-      p.add(controls);
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.09, 0.33), dark);
-      seat.position.set(0, y0 + 0.48, -0.05);
-      p.add(seat);
-      const seatBase = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.088, 0.465, 10), dark);
-      seatBase.position.set(0, y0 + 0.225, -0.05);
-      p.add(seatBase);
-      for (const dx of [-0.5, 0.5]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.05), dark);
-        leg.position.set(dx, y0 + 0.36, 0.42);
-        p.add(leg);
-      }
-      wrap.add(p);
+      wrap.add(this.gear.piano(y0));
     } else if (prop === "mic") {
-      const m = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.42, 6), dark);
-      pole.position.set(0.22, y0 + 0.71, 0.34);
-      pole.rotation.z = 0.1;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.03, 16), dark);
-      base.position.set(0.29, y0 + 0.015, 0.34);
-      m.add(pole, base);
-      m.position.x = 0.36;
-      wrap.add(m);
+      const stand = this.gear.model("microphone-stand", 0.705, 0.94, y0 + 0.676, -0.48);
+      const mic = this.gear.model("handheld-stage-microphone", 0.132, 0, 0, 0);
+      stand.rotation.y = Math.PI * 0.76;
+      mic.name = "handMic";
+      wrap.add(stand, mic);
     }
   }
 
@@ -538,27 +512,49 @@ export class Band3D {
     const missAge = s.now - s.missAt;
     const targetEnergy =
       missAge < 1600 ? 0.12 : s.combo >= 25 ? 1 : s.combo >= 10 ? 0.7 : s.playing ? 0.45 : 0.3;
-    this.energy += (targetEnergy - this.energy) * Math.min(1, dt * 2.5);
+    this.energy += ((s.intensity ?? targetEnergy) - this.energy) * Math.min(1, dt * 2.5);
     const target = s.bpm && s.bpm > 0 ? Math.min(1.5, Math.max(0.6, s.bpm / 115)) : 1;
     this.timeScale += (target - this.timeScale) * Math.min(1, dt * 3);
     for (const m of this.members) {
-      m.action.timeScale =
-        this.timeScale * (s.playing ? 1 : 0.49) * (1 + 0.042 * Math.sin(this.showTime * 0.94 + m.phase));
       if (s.paused) continue;
       m.life.restore();
-      if (dt > 0) m.mixer.update(dt);
-      m.life.update(this.showTime * 1000, s.beatPhase, this.energy, s.reducedMotion, s.playing);
+      // Body motion runs in seconds. Only the instrument contacts follow subdivisions.
+      const duration = m.action.getClip().duration;
+      const fade = Math.min(duration * 0.14, m.phase === 2 ? 0.66 : 0.42);
+      const period = duration - fade;
+      const speed = [0.88, 0.86, 0.92, 0.93, 0.71][m.phase]!;
+      const clock = s.playing ? s.performanceTime : this.showTime * 0.52;
+      const t = (((clock * speed + period * m.phase * 0.17) % period) + period) % period;
+      const weight = 1 - THREE.MathUtils.smootherstep(t, 0, fade);
+      m.action.time = t;
+      m.overlap.time = period + Math.min(t, fade);
+      m.action.setEffectiveWeight(1 - weight);
+      m.overlap.setEffectiveWeight(weight);
+      m.mixer.update(0);
+      // GH3: saat Star Power tetap main; yang berubah efek panggungnya.
+      m.life.star = false;
+      m.life.solo = !!s.solo;
+      m.life.update(
+        this.showTime * 1000,
+        s.beatPhase,
+        this.energy,
+        s.reducedMotion,
+        s.playing,
+        s.demo,
+        m.phase === 4 ? s.bassCue : s.guitarCue,
+        dt,
+      );
     }
-    // Lampu truss berayun + berdenyut mengikuti beat; mode Ringan
-    // kerucut cahaya dimatikan separuh dan kabut disembunyikan.
-    for (let i = 0; i < this.lamps.length; i++) {
-      const lamp = this.lamps[i]!;
-      const sway = Math.sin((s.reducedMotion ? 0 : this.showTime * 0.19 + lamp.phase) * Math.PI * 2);
-      lamp.cone.rotation.z = sway * 0.38;
-      lamp.cone.position.x = -3.85 + i * 1.1 + sway * 0.55;
-      const pulse = 0.65 + 0.35 * Math.pow(1 - ((s.beatPhase + lamp.phase) % 1), 2);
-      (lamp.cone.material as THREE.MeshBasicMaterial).opacity =
-        s.fxLight && i % 2 === 1 ? 0 : 0.18 * pulse * (0.5 + this.energy * 0.7);
+    this.edgeLight.intensity = s.reducedMotion
+      ? 2.7
+      : 1.9 + this.energy * 1.6 + 0.45 * Math.pow(1 - THREE.MathUtils.euclideanModulo(s.beatPhase, 1), 2);
+    this.starColor ??= this.edgeLight.color.clone();
+    this.edgeLight.color.lerp(s.star ? new THREE.Color(0x35b8ff) : this.starColor, Math.min(1, dt * 5));
+    if (s.star) this.edgeLight.intensity *= 2.2;
+    for (const lamp of this.lamps) {
+      const pulse = s.reducedMotion
+        ? 0
+        : 0.5 + 0.5 * Math.cos((s.beatPhase * 0.5 + lamp.phase) * Math.PI * 2);
       lamp.bulb.scale.setScalar(0.85 + 0.3 * pulse * this.energy);
     }
     for (let i = 0; i < this.fog.length; i++) {
@@ -569,6 +565,12 @@ export class Band3D {
     }
     this.direct(s, dt);
     this.audience.update(this.camera, s, dt, this.timeScale, this.energy);
+    if (s.now - this.shadowTime > 40 || this.shadowTime < 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowTime = s.now;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }
+
+

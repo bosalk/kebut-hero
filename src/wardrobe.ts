@@ -92,15 +92,5 @@ export function wardrobe(mesh: T.SkinnedMesh, idx: number) {
     mouth.name = "mouthTarget";
     mouth.position.set(0, 0.79, 0.195);
     head.add(mouth);
-    const mic = new T.Group();
-    mic.name = "handMic";
-    const shell = new T.Mesh(new T.CylinderGeometry(0.023, 0.016, 0.216, 16), leather);
-    const cap = new T.Mesh(new T.SphereGeometry(0.043, 16, 12), silver);
-    cap.position.y = 0.122;
-    const ring = new T.Mesh(new T.TorusGeometry(0.042, 0.004, 6, 20), leather);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.122;
-    mic.add(shell, cap, ring);
-    mesh.parent!.parent!.add(mic);
   }
 }

@@ -254,7 +254,7 @@ export class Audience {
   }
   update(camera: T.Camera, s: Band3DState, dt: number, speed: number, energy: number) {
     if (!s.paused) {
-      this.elapsed += dt * speed * (s.reducedMotion ? 0.28 : 0.73 + energy * 0.43);
+      this.elapsed += dt * speed * (s.reducedMotion ? 0.2 : 0.3 + energy * 0.1);
       this.beat = s.beatPhase;
       this.power = energy;
     }
@@ -273,9 +273,9 @@ export class Audience {
         const cycle = this.elapsed * f.speed + f.phase;
         const beat = (((this.beat + f.phase * 0.46) % 1) + 1) % 1;
         const jump =
-          !s.reducedMotion && (f.motion === 6 || f.motion === 4)
+          !s.reducedMotion && this.power > 0.9 && (f.motion === 6 || f.motion === 4)
             ? Math.max(0, Math.sin(beat * Math.PI * 2)) *
-              0.145 *
+              0.035 *
               f.power *
               this.power *
               T.MathUtils.smoothstep(Math.sin(cycle * 6.283), -0.34, 0.62)
@@ -287,7 +287,7 @@ export class Audience {
           f.motion,
           (cycle % 1) * frames,
           jump,
-          s.reducedMotion ? 0 : f.power * Math.sin(cycle * Math.PI * 2),
+          s.reducedMotion ? 0 : 0.35 * f.power * Math.sin(cycle * Math.PI * 2),
         );
         count++;
       }

@@ -1,0 +1,5 @@
+
+Aset instrumen dari Mint, CC0 1.0. Setiap berkas sumber dapat ditemukan dengan nama di bawah pada https://mint.gg/free-3d-models/ .
+electric-guitar, bass-guitar, drum-kit, cymbal, synthesizer-keyboard,
+guitar-amplifier, microphone-stand, handheld-stage-microphone.
+Adaptasi dalam game mencakup skala, material bass dan drum, animasi perangkat keras, IK tangan, serta penempatan di panggung.
